@@ -1,64 +1,129 @@
-# Dependencies
+# =============================================================================
+# ROUTINE SATHY MOBILE - PRODUCTION GITIGNORE
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Dependencies & Package Managers
+# -----------------------------------------------------------------------------
 node_modules/
 .pnp
 .pnp.js
 
-# Expo
+# -----------------------------------------------------------------------------
+# 2. Expo & Metro Bundler
+# -----------------------------------------------------------------------------
 .expo/
 .expo-shared/
 dist/
 web-build/
 expo-env.d.ts
+.metro-health-check*
 
-# Native builds & credentials
-/ios/
+# -----------------------------------------------------------------------------
+# 3. Native Builds & Prebuild Artifacts
+# -----------------------------------------------------------------------------
+android/
+ios/
 /android/
+/ios/
+.gradle/
+build/
+app/build/
+.kotlin/
+*.orig.*
+
+# Standalone App Binaries
 *.apk
 *.aab
 *.ipa
-.kotlin/
-*.orig.*
-*.jks
-*.p8
-*.p12
-*.key
-*.mobileprovision
-*.keystore
+*.ap_
 
-# Metro & Bundler
-.metro-health-check*
+# -----------------------------------------------------------------------------
+# 4. Security, Credentials & Certificates (CRITICAL - NEVER COMMIT)
+# -----------------------------------------------------------------------------
+*.jks
+*.keystore
+*.p12
+*.p8
+*.key
+*.pem
+*.cer
+*.der
+*.mobileprovision
+*.xcent
+
+# -----------------------------------------------------------------------------
+# 5. Environment Variables & Secrets
+# -----------------------------------------------------------------------------
+.env
+.env.local
+.env.*.local
+.env.development
+.env.test
+.env.production
+.env.staging
+
+# Keep template committed
+!.env.example
+
+# -----------------------------------------------------------------------------
+# 6. EAS (Expo Application Services) & Sentry
+# -----------------------------------------------------------------------------
+.eas/
+sentry-debug-meta.properties
+
+# -----------------------------------------------------------------------------
+# 7. Logs & Debugging
+# -----------------------------------------------------------------------------
+logs/
 *.log
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 pnpm-debug.log*
 
-# Environment & Secrets
-.env
-.env*.local
-.env.production
-.env.staging
-*.pem
+# -----------------------------------------------------------------------------
+# 8. Testing & Code Coverage
+# -----------------------------------------------------------------------------
+coverage/
+.nyc_output/
+*.lcov
 
-# Editor & IDE files
+# -----------------------------------------------------------------------------
+# 9. IDE, Editors & Agent Tooling
+# -----------------------------------------------------------------------------
 .vscode/
 .idea/
 .claude/
 *.sublime-project
 *.sublime-workspace
+*.swp
+*.swo
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
 AGENTS.md
 
-# Operating System files
+# -----------------------------------------------------------------------------
+# 10. Operating System Metadata
+# -----------------------------------------------------------------------------
+# macOS
 .DS_Store
 .DS_Store?
 ._*
 .Spotlight-V100
 .Trashes
+
+# Windows
 ehthumbs.db
 Thumbs.db
 Desktop.ini
 
-# TypeScript & Test
+# Linux
+*~
+
+# -----------------------------------------------------------------------------
+# 11. TypeScript & Caches
+# -----------------------------------------------------------------------------
 *.tsbuildinfo
-coverage/
-.nyc_output/

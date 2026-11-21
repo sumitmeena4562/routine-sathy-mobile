@@ -30,6 +30,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useTheme } from '@/hooks/use-theme';
 import { authService } from '@/services/auth';
+import { alarmScheduler } from '@/services/alarmScheduler';
 import { routineService } from '@/services/routine';
 import {
   PrimitiveTokens,
@@ -39,6 +40,7 @@ import {
 } from '@/theme/tokens.generated';
 import { UserGoals } from '@/types/routine';
 import { Storage } from '@/utils/storage';
+import { openLegalUrl, LEGAL_URLS } from '@/utils/legal';
 
 const STORAGE_KEY_HAPTIC = 'routine_sathy_haptic_enabled';
 const STORAGE_KEY_SOUND = 'routine_sathy_sound_enabled';
@@ -87,6 +89,7 @@ export default function ProfileScreen() {
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [loggingOut, setLoggingOut] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [toast, setToast] = useState<{
     visible: boolean;
     title?: string;
@@ -225,6 +228,15 @@ export default function ProfileScreen() {
       Storage.setItem(STORAGE_KEY_SOUND, String(val)).catch(() => {});
     }
 
+    if (key === 'morning') {
+      setMorningReminder(val);
+      alarmScheduler.scheduleDailyReminder('morning', val).catch(() => {});
+    }
+    if (key === 'evening') {
+      setEveningReminder(val);
+      alarmScheduler.scheduleDailyReminder('evening', val).catch(() => {});
+    }
+
     if (key === 'morning' || key === 'evening') {
       try {
         await authService.updateSettings({
@@ -343,6 +355,51 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleDeleteAccount = () => {
+    triggerHaptic('warning');
+
+    const executeDelete = async () => {
+      setIsDeletingAccount(true);
+      try {
+        await authService.deleteAccount();
+        setToast({
+          visible: true,
+          title: 'Account Deleted',
+          type: 'success',
+          message: 'Your account and all routines have been permanently removed.',
+        });
+        setTimeout(() => {
+          router.replace('/welcome');
+        }, 500);
+      } catch (err: any) {
+        const msg = err.response?.data?.message || 'Could not delete account. Please try again.';
+        setToast({
+          visible: true,
+          title: 'Error',
+          type: 'error',
+          message: msg,
+        });
+      } finally {
+        setIsDeletingAccount(false);
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm('Delete Account: This will permanently delete your account, routine history, and streaks. This cannot be undone.')) {
+        executeDelete();
+      }
+    } else {
+      Alert.alert(
+        'Delete Account Permanently',
+        'Are you absolutely sure? All your routines, streaks, and personal data will be erased forever. This action cannot be undone.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete Forever', style: 'destructive', onPress: executeDelete },
+        ]
+      );
+    }
+  };
+
   const getInitials = (name?: string) => {
     if (!name) return 'RS';
     const parts = name.trim().split(' ');
@@ -401,7 +458,7 @@ export default function ProfileScreen() {
           },
         ]}>
         <View style={[styles.headerBarInner, { maxWidth: containerMaxWidth }]}>
-          <Text style={[styles.eyebrow, { color: eyebrowColor }]}>ACCOUNT &amp; SETTINGS</Text>
+          <Text style={[styles.eyebrow, { color: eyebrowColor }]}>ACCOUNT & SETTINGS</Text>
           <Text style={[styles.title, { color: theme.colors.text }]}>
             Profile
           </Text>
@@ -623,7 +680,7 @@ export default function ProfileScreen() {
                 style={styles.targetIcon}
               />
               <View>
-                <Text style={[styles.targetLabel, { color: theme.colors.text }]}>Study &amp; Focus Target</Text>
+                <Text style={[styles.targetLabel, { color: theme.colors.text }]}>Study & Focus Target</Text>
                 <Text style={[styles.targetSub, { color: theme.colors.textSecondary }]}>
                   Daily deep focus aim
                 </Text>
@@ -685,7 +742,7 @@ export default function ProfileScreen() {
                   Mindful Habits
                 </Text>
                 <Text style={[styles.targetSub, { color: theme.colors.textSecondary }]}>
-                  Configure workout, meditation &amp; custom habits
+                  Configure workout, meditation & custom habits
                 </Text>
               </View>
             </View>
@@ -907,7 +964,7 @@ export default function ProfileScreen() {
             </View>
             <View style={styles.sectionHeaderText}>
               <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
-                Account &amp; Security
+                Account & Security
               </Text>
               <Text style={[styles.sectionSubtitle, { color: theme.colors.textSecondary }]}>
                 Credentials and system information
@@ -951,6 +1008,72 @@ export default function ProfileScreen() {
 
           <View style={[styles.divider, { backgroundColor: theme.colors.borderSubtle }]} />
 
+          {/* Privacy Policy Row */}
+          <Pressable
+            onPress={() => {
+              triggerHaptic('light');
+              openLegalUrl(LEGAL_URLS.privacyPolicy);
+            }}
+            accessibilityRole="link"
+            accessibilityLabel="Privacy Policy"
+            accessibilityHint="Opens Privacy Policy in browser"
+            style={({ pressed }) => [
+              styles.securityRow,
+              {
+                backgroundColor: theme.colors.surfaceAlt,
+                borderColor: theme.colors.borderSubtle,
+              },
+              pressed && { opacity: 0.75 },
+            ]}>
+            <View style={styles.securityRowLeft}>
+              <Ionicons name="shield-checkmark-outline" size={18} color={theme.colors.text} />
+              <View>
+                <Text style={[styles.securityRowTitle, { color: theme.colors.text }]}>
+                  Privacy Policy
+                </Text>
+                <Text style={[styles.securityRowSub, { color: theme.colors.textSecondary }]}>
+                  How we protect your personal and routine data
+                </Text>
+              </View>
+            </View>
+            <Ionicons name="open-outline" size={18} color={theme.colors.textMuted} />
+          </Pressable>
+
+          <View style={[styles.divider, { backgroundColor: theme.colors.borderSubtle }]} />
+
+          {/* Terms of Service Row */}
+          <Pressable
+            onPress={() => {
+              triggerHaptic('light');
+              openLegalUrl(LEGAL_URLS.termsOfService);
+            }}
+            accessibilityRole="link"
+            accessibilityLabel="Terms of Service"
+            accessibilityHint="Opens Terms of Service in browser"
+            style={({ pressed }) => [
+              styles.securityRow,
+              {
+                backgroundColor: theme.colors.surfaceAlt,
+                borderColor: theme.colors.borderSubtle,
+              },
+              pressed && { opacity: 0.75 },
+            ]}>
+            <View style={styles.securityRowLeft}>
+              <Ionicons name="document-text-outline" size={18} color={theme.colors.text} />
+              <View>
+                <Text style={[styles.securityRowTitle, { color: theme.colors.text }]}>
+                  Terms of Service
+                </Text>
+                <Text style={[styles.securityRowSub, { color: theme.colors.textSecondary }]}>
+                  Usage guidelines and conditions
+                </Text>
+              </View>
+            </View>
+            <Ionicons name="open-outline" size={18} color={theme.colors.textMuted} />
+          </Pressable>
+
+          <View style={[styles.divider, { backgroundColor: theme.colors.borderSubtle }]} />
+
           {/* About App Info */}
           <View style={styles.appInfoRow}>
             <RoutineSathyEmblem size={34} />
@@ -959,14 +1082,14 @@ export default function ProfileScreen() {
                 Routine Sathy
               </Text>
               <Text style={[styles.appVersion, { color: theme.colors.textSecondary }]}>
-                Version 1.0.2 • Circadian Architecture
+                Version 1.0.3 • Circadian Architecture
               </Text>
             </View>
           </View>
         </Card>
 
         {/* ========================================================
-            6. LOG OUT ACTION
+            6. LOG OUT & ACCOUNT ACTIONS
             ======================================================== */}
         <View style={styles.logoutWrapper}>
           <Button
@@ -986,6 +1109,17 @@ export default function ProfileScreen() {
               />
             }
           />
+
+          <Pressable
+            onPress={handleDeleteAccount}
+            disabled={isDeletingAccount}
+            style={styles.deleteAccountButton}
+            accessibilityRole="button"
+            accessibilityLabel="Delete Account Permanently">
+            <Text style={[styles.deleteAccountText, { color: PrimitiveTokens.color.rose[500] }]}>
+              {isDeletingAccount ? 'Deleting account...' : 'Delete Account Permanently'}
+            </Text>
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -1471,6 +1605,18 @@ const styles = StyleSheet.create({
   logoutWrapper: {
     marginTop: 8,
     marginBottom: 20,
+    gap: 8,
+  },
+  deleteAccountButton: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteAccountText: {
+    fontSize: 13,
+    fontFamily: TypographyScale.bodySm.fontFamily,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   // Modals
   modalOverlay: {

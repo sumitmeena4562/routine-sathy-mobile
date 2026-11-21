@@ -2,38 +2,24 @@
   "expo": {
     "name": "Routine Sathy",
     "slug": "routine-sathy-mobile",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "routinesathymobile",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/images/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0A3326"
-    },
     "ios": {
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.sathy.routinesathy",
+      "buildNumber": "4",
       "supportsTablet": true,
-      "splash": {
-        "image": "./assets/images/splash-icon.png",
-        "resizeMode": "contain",
-        "backgroundColor": "#0A3326"
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"],
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.sathy.routinesathy",
-      "versionCode": 3,
-      "splash": {
-        "backgroundColor": "#0A3326",
-        "resizeMode": "contain",
-        "mdpi": "./assets/images/splash-icon.png",
-        "hdpi": "./assets/images/splash-icon.png",
-        "xhdpi": "./assets/images/splash-icon.png",
-        "xxhdpi": "./assets/images/splash-icon.png",
-        "xxxhdpi": "./assets/images/splash-icon.png"
-      },
+      "versionCode": 4,
       "adaptiveIcon": {
         "backgroundColor": "#0A3326",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -41,15 +27,16 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "navigationBar": {
-        "backgroundColor": "#052418",
-        "barStyle": "light-content"
-      }
-    },
-    "androidNavigationBar": {
-      "visible": "sticky-immersive",
-      "barStyle": "light-content",
-      "backgroundColor": "#052418"
+      "permissions": [
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE",
+        "SCHEDULE_EXACT_ALARM",
+        "USE_EXACT_ALARM",
+        "POST_NOTIFICATIONS",
+        "USE_FULL_SCREEN_INTENT",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
     },
     "web": {
       "output": "server",
@@ -74,7 +61,23 @@
         }
       ],
       "expo-secure-store",
-      "expo-updates"
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#F59E0B"
+        }
+      ],
+      "expo-updates",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true
+        }
+      ],
+      "expo-asset"
     ],
     "updates": {
       "url": "https://u.expo.dev/cf011c13-414a-48e2-9a4a-91ed457440f7"

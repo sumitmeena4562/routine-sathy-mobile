@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { LogBox, Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -18,11 +19,18 @@ import {
 import { RoutineThemeProvider } from '@/context/ThemeContext';
 import { OnboardingProvider } from '@/context/OnboardingContext';
 import { AuthProvider } from '@/context/AuthContext';
+import { AlarmProvider } from '@/context/AlarmContext';
+import { AlarmRingingModal } from '@/components/ui/AlarmRingingModal';
+import { AppErrorBoundary, ExpoRouterErrorBoundary } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
 
+// Route-level Expo Router error boundary export
+export { ExpoRouterErrorBoundary as ErrorBoundary };
+
 // Freeze inactive background screens to prevent stutter/jank during transitions
 enableFreeze(true);
+LogBox.ignoreLogs(['Cannot connect to Expo CLI', 'Expo CLI']);
 
 // Lock native Android substrate window background to Dark Forest (#052418)
 SystemUI.setBackgroundColorAsync(PrimitiveTokens.color.forest[950]).catch(() => {});
@@ -72,6 +80,7 @@ function RootNavigator() {
         <Stack.Screen name="add-routine" options={{ headerShown: false }} />
         <Stack.Screen name="+not-found" options={{ headerShown: false }} />
       </Stack>
+      <AlarmRingingModal />
     </ThemeProvider>
   );
 }
@@ -102,12 +111,18 @@ export default function RootLayout() {
   }
 
   return (
-    <RoutineThemeProvider>
-      <OnboardingProvider>
-        <AuthProvider>
-          <RootNavigator />
-        </AuthProvider>
-      </OnboardingProvider>
-    </RoutineThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AppErrorBoundary>
+        <RoutineThemeProvider>
+          <OnboardingProvider>
+            <AuthProvider>
+              <AlarmProvider>
+                <RootNavigator />
+              </AlarmProvider>
+            </AuthProvider>
+          </OnboardingProvider>
+        </RoutineThemeProvider>
+      </AppErrorBoundary>
+    </GestureHandlerRootView>
   );
 }

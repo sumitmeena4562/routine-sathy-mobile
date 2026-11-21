@@ -6,6 +6,8 @@ import React, {
   useState,
 } from 'react';
 import { authService } from '@/services/auth';
+import { authEvents } from '@/services/api';
+import { alarmScheduler } from '@/services/alarmScheduler';
 import {
   AuthResponse,
   LoginCredentials,
@@ -46,11 +48,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             const freshUser = await authService.getCurrentUser();
             setUser(freshUser);
-          } catch {
-            // Token expired or invalid
-            await authService.clearSession();
-            setToken(null);
-            setUser(null);
+          } catch (err: any) {
+            // Only clear session if server explicitly rejected auth with 401 (invalid or revoked token).
+            // Do NOT log out if user is offline, network timed out, or connection failed.
+            if (err?.response?.status === 401) {
+              await authService.clearSession();
+              setToken(null);
+              setUser(null);
+            }
           }
         }
       } catch {
@@ -61,6 +66,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     initAuth();
+  }, []);
+
+  // Listen for session expiration events from API interceptor
+  useEffect(() => {
+    const unsub = authEvents.onSessionExpired(() => {
+      setToken(null);
+      setUser(null);
+    });
+    return unsub;
   }, []);
 
   const login = useCallback(async (credentials: LoginCredentials): Promise<AuthResponse> => {
@@ -89,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await authService.clearSession();
+    await alarmScheduler.cancelScheduledAlarms().catch(() => {});
     setToken(null);
     setUser(null);
   }, []);
@@ -98,11 +113,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const freshUser = await authService.getCurrentUser();
       setUser(freshUser);
       return freshUser;
-    } catch {
-      await logout();
-      return null;
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        await logout();
+        return null;
+      }
+      return user;
     }
-  }, [logout]);
+  }, [logout, user]);
 
   return (
     <AuthContext.Provider

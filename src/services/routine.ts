@@ -1,5 +1,5 @@
 import { api } from './api';
-import {
+import type {
   HabitItem,
   RoutineData,
   RoutineStats,
@@ -31,15 +31,30 @@ export const routineService = {
   /**
    * Creates or updates a routine for a specific date.
    * Score is calculated on the server.
+   * Optional token binds the request explicitly to a verified user session (used for secure offline flush).
+   * Token-bound requests automatically disable 401 token refresh retry (_skipAuthRefresh) to prevent
+   * cross-account replay under a switched account's credentials.
    */
-  async saveRoutine(input: SaveRoutineInput): Promise<RoutineData> {
+  async saveRoutine(
+    input: SaveRoutineInput,
+    options?: { token?: string; skipAuthRefresh?: boolean }
+  ): Promise<RoutineData> {
     const payload = {
       ...input,
       date: input.date || getTodayDateString(),
     };
+    const requestConfig = (options?.token || options?.skipAuthRefresh)
+      ? {
+          headers: options?.token
+            ? { Authorization: `Bearer ${options.token}` }
+            : undefined,
+          _skipAuthRefresh: options?.skipAuthRefresh ?? Boolean(options?.token),
+        }
+      : undefined;
     const response = await api.post<{ data: RoutineData; message?: string }>(
       '/routines',
-      payload
+      payload,
+      requestConfig
     );
     return response.data.data;
   },
@@ -50,6 +65,17 @@ export const routineService = {
   async getUserHabits(): Promise<HabitItem[]> {
     const response = await api.get<{ success: boolean; habits: HabitItem[] }>(
       '/auth/habits'
+    );
+    return response.data.habits || [];
+  },
+
+  /**
+   * Updates or saves custom habit definitions for the user.
+   */
+  async updateUserHabits(habits: HabitItem[]): Promise<HabitItem[]> {
+    const response = await api.put<{ success: boolean; habits: HabitItem[] }>(
+      '/auth/habits',
+      { habits }
     );
     return response.data.habits || [];
   },
@@ -88,5 +114,15 @@ export const routineService = {
       totalDays: raw?.totalDays || 0,
       last7DaysScores: raw?.last7DaysScores || [],
     };
+  },
+
+  /**
+   * Retrieves paginated routine history with full day details.
+   */
+  async getRoutineHistory(page: number = 1, limit: number = 35): Promise<RoutineData[]> {
+    const response = await api.get<{ data: RoutineData[]; pagination?: any }>(
+      `/routines?page=${page}&limit=${limit}`
+    );
+    return response.data?.data || [];
   },
 };

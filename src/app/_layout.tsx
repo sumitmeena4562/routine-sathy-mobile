@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { LogBox, Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -20,8 +21,12 @@ import { OnboardingProvider } from '@/context/OnboardingContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { AlarmProvider } from '@/context/AlarmContext';
 import { AlarmRingingModal } from '@/components/ui/AlarmRingingModal';
+import { AppErrorBoundary, ExpoRouterErrorBoundary } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
+
+// Route-level Expo Router error boundary export
+export { ExpoRouterErrorBoundary as ErrorBoundary };
 
 // Freeze inactive background screens to prevent stutter/jank during transitions
 enableFreeze(true);
@@ -106,14 +111,18 @@ export default function RootLayout() {
   }
 
   return (
-    <RoutineThemeProvider>
-      <OnboardingProvider>
-        <AuthProvider>
-          <AlarmProvider>
-            <RootNavigator />
-          </AlarmProvider>
-        </AuthProvider>
-      </OnboardingProvider>
-    </RoutineThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AppErrorBoundary>
+        <RoutineThemeProvider>
+          <OnboardingProvider>
+            <AuthProvider>
+              <AlarmProvider>
+                <RootNavigator />
+              </AlarmProvider>
+            </AuthProvider>
+          </OnboardingProvider>
+        </RoutineThemeProvider>
+      </AppErrorBoundary>
+    </GestureHandlerRootView>
   );
 }

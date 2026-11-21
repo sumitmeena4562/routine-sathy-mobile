@@ -97,6 +97,7 @@ export default function TodayScreen() {
   const pendingToastMsgRef = useRef<string | null>(null);
   const latestUserHabitsRef = useRef<HabitItem[]>(userHabits);
   const latestGoalsRef = useRef<UserGoals | null>(goals);
+  const userIdRef = useRef<string | undefined>(user?._id);
 
   useEffect(() => {
     latestUserHabitsRef.current = userHabits;
@@ -105,6 +106,10 @@ export default function TodayScreen() {
   useEffect(() => {
     latestGoalsRef.current = goals;
   }, [goals]);
+
+  useEffect(() => {
+    userIdRef.current = user?._id;
+  }, [user?._id]);
 
   // Offline-first instant hydration from local cache so the screen is never blank
   useEffect(() => {
@@ -165,7 +170,7 @@ export default function TodayScreen() {
       console.log('🔄 [TODAY] Fetching today routine, goals, stats & habits...');
     }
     // Attempt background flush of any pending offline mutations
-    await offlineQueue.flushPendingRoutine().catch(() => {});
+    await offlineQueue.flushPendingRoutine(userIdRef.current).catch(() => {});
 
     try {
       const [routineRes, goalsRes, statsRes, habitsRes] = await Promise.allSettled([
@@ -332,7 +337,7 @@ export default function TodayScreen() {
       }
       const failedData = pendingRoutineRef.current;
       if (failedData) {
-        offlineQueue.queuePendingRoutine(failedData).catch(() => {});
+        offlineQueue.queuePendingRoutine(failedData, userIdRef.current).catch(() => {});
       }
       setToast({
         visible: true,

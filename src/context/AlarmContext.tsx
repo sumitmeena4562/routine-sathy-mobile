@@ -32,6 +32,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   // Synchronous refs to prevent race conditions during dismiss, snooze, and fast intervals
   const lastDismissedRef = useRef<{ date: string; time: string } | null>(null);
   const snoozedUntilRef = useRef<number | null>(null);
+  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load saved alarm config on mount
   useEffect(() => {
@@ -79,7 +80,14 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     const msUntilAlarm = nextDate.getTime() - Date.now();
     // Only schedule timer if alarm is within the next 24 hours
     if (msUntilAlarm > 0 && msUntilAlarm <= 24 * 60 * 60 * 1000) {
+      const targetTimestamp = nextDate.getTime();
       const exactTimer = setTimeout(() => {
+        // Guard against OS waking suspended JS hours late
+        const now = Date.now();
+        if (Math.abs(now - targetTimestamp) > 60 * 1000 && now > targetTimestamp) {
+          return;
+        }
+
         const todayStr = getTodayDateString();
         if (
           config.lastDismissedDate === todayStr &&
@@ -121,8 +129,13 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [config, isRinging]);
 
-  // Listen for alarm notifications received from OS while app is running (once on mount)
+  // Listen for alarm notifications received from OS while app is running (or cold-launched)
   useEffect(() => {
+    // Check if app was opened by tapping an alarm notification from killed state
+    alarmScheduler.checkLaunchNotification(() => {
+      triggerAlarmRef.current();
+    });
+
     const unsubscribe = alarmScheduler.registerListeners(() => {
       triggerAlarmRef.current();
     });
@@ -157,6 +170,11 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     setSnoozeCount(0);
     await alarmAudio.stop();
 
+    if (snoozeTimerRef.current) {
+      clearTimeout(snoozeTimerRef.current);
+      snoozeTimerRef.current = null;
+    }
+
     // Synchronously set dismissal ref so checkDueAlarm does not re-ring
     const todayStr = getTodayDateString();
     lastDismissedRef.current = { date: todayStr, time: config.time };
@@ -172,23 +190,24 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     await alarmScheduler.saveConfig(updated);
     await alarmScheduler.syncScheduledAlarms(updated);
 
-    // If user completed water challenge, auto-log water intake and wakeUpTime
-    if (opts?.waterLogged) {
-      try {
-        const todayDate = getTodayDateString();
-        const existing = await routineService.getTodayRoutine(todayDate).catch(() => null);
-        const currentWater = existing?.waterIntake || 0;
-        const newWater = Math.round((currentWater + opts.waterLogged) * 100) / 100;
-        await routineService.saveRoutine({
-          date: todayDate,
-          wakeUpTime: config.time,
-          waterIntake: newWater,
-          studyHours: existing?.studyHours || 0,
-          activities: existing?.activities || [],
-        }).catch(() => {});
-      } catch {
-        // Non-critical background sync
-      }
+    // Auto-log wake-up time and water intake on alarm dismissal
+    try {
+      const todayDate = getTodayDateString();
+      const existing = await routineService.getTodayRoutine(todayDate).catch(() => null);
+      const currentWater = existing?.waterIntake || 0;
+      const additionalWater = opts?.waterLogged || 0;
+      const newWater = Math.round((currentWater + additionalWater) * 100) / 100;
+      const wakeTime = existing?.wakeUpTime || config.time;
+
+      await routineService.saveRoutine({
+        date: todayDate,
+        wakeUpTime: wakeTime,
+        waterIntake: newWater,
+        studyHours: existing?.studyHours || 0,
+        activities: existing?.activities || [],
+      }).catch(() => {});
+    } catch {
+      // Non-critical background sync
     }
   }, [config]);
 
@@ -202,6 +221,14 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     const snoozeDuration = minutes || config.snoozeMinutes || 5;
     snoozedUntilRef.current = Date.now() + snoozeDuration * 60 * 1000;
     await alarmScheduler.scheduleSnooze(snoozeDuration, config);
+
+    // Foreground in-app snooze timer
+    if (snoozeTimerRef.current) clearTimeout(snoozeTimerRef.current);
+    snoozeTimerRef.current = setTimeout(() => {
+      snoozeTimerRef.current = null;
+      triggerAlarmRef.current();
+    }, snoozeDuration * 60 * 1000);
+
     return true;
   }, [config, snoozeCount]);
 

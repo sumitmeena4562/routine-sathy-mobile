@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { triggerHaptic } from '@/utils/haptics';
+import { openLegalUrl, LEGAL_URLS } from '@/utils/legal';
 
 import {
   BrandLandscapeIllustration,
@@ -233,9 +234,30 @@ export default function WelcomeScreen() {
           <View style={styles.legalContainer}>
             <Text style={styles.legalText}>
               By continuing, you agree to our{' '}
-              <Text style={styles.legalLink}>Terms of Service</Text>{' '}
+              <Text
+                style={styles.legalLink}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  openLegalUrl(LEGAL_URLS.termsOfService);
+                }}
+                accessibilityRole="link"
+                accessibilityLabel="Terms of Service"
+                accessibilityHint="Opens Terms of Service in browser">
+                Terms of Service
+              </Text>{' '}
               and{' '}
-              <Text style={styles.legalLink}>Privacy Policy</Text>.
+              <Text
+                style={styles.legalLink}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  openLegalUrl(LEGAL_URLS.privacyPolicy);
+                }}
+                accessibilityRole="link"
+                accessibilityLabel="Privacy Policy"
+                accessibilityHint="Opens Privacy Policy in browser">
+                Privacy Policy
+              </Text>
+              .
             </Text>
           </View>
         </View>

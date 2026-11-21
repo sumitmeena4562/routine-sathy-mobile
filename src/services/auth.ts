@@ -1,18 +1,42 @@
-import {
+import type {
   AuthResponse,
   LoginCredentials,
   RegisterCredentials,
   User,
 } from '@/types/auth';
-import { Storage } from '@/utils/storage';
-import { api, AUTH_TOKEN_STORAGE_KEY, REFRESH_TOKEN_STORAGE_KEY, USER_STORAGE_KEY } from './api';
+import { offlineQueue } from '@/utils/offlineQueue';
+import { api } from './api';
+import {
+  AUTH_SESSION_STORAGE_KEY,
+  AUTH_TOKEN_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  type StoredSession,
+  getAuthSession,
+  setAuthSession,
+  clearAuthSession,
+  updateAuthSessionUser,
+} from './authSession';
+
+export {
+  AUTH_SESSION_STORAGE_KEY,
+  AUTH_TOKEN_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  type StoredSession,
+  getAuthSession,
+  setAuthSession,
+  clearAuthSession,
+};
+
+const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : process.env.NODE_ENV !== 'production';
 
 export const authService = {
   /**
    * Register a new user with name, email and password.
    */
   async register(credentials: RegisterCredentials): Promise<AuthResponse> {
-    if (__DEV__) console.log(`📝 [AUTH] Registering user ${credentials.email}...`);
+    if (isDev) console.log(`📝 [AUTH] Registering user ${credentials.email}...`);
     const response = await api.post<AuthResponse>('/auth/register', credentials);
     if (response.data.token) {
       await authService.saveSession(response.data);
@@ -24,7 +48,7 @@ export const authService = {
    * Login an existing user with email and password.
    */
   async login(credentials: LoginCredentials): Promise<AuthResponse> {
-    if (__DEV__) console.log(`🔑 [AUTH] Logging in as ${credentials.email}...`);
+    if (isDev) console.log(`🔑 [AUTH] Logging in as ${credentials.email}...`);
     const response = await api.post<AuthResponse>('/auth/login', credentials);
     if (response.data.token) {
       await authService.saveSession(response.data);
@@ -37,66 +61,56 @@ export const authService = {
    */
   async getCurrentUser(): Promise<User> {
     const response = await api.get<User>('/auth/me');
-    await Storage.setItem(USER_STORAGE_KEY, JSON.stringify(response.data));
-    if (__DEV__) console.log('👤 [AUTH] Current User:', response.data.email);
+    if (response.data?._id) {
+      await updateAuthSessionUser(() => response.data);
+    }
+    if (isDev) console.log('👤 [AUTH] Current User:', response.data.email);
     return response.data;
   },
 
   /**
-   * Persist auth token and user profile securely.
+   * Persist auth token and user profile atomically.
    */
   async saveSession(auth: AuthResponse): Promise<void> {
-    if (auth.token) {
-      await Storage.setItem(AUTH_TOKEN_STORAGE_KEY, auth.token);
-    }
-    if (auth.refreshToken) {
-      await Storage.setItem(REFRESH_TOKEN_STORAGE_KEY, auth.refreshToken);
-    }
-    const userProfile: User = {
-      _id: auth._id,
-      name: auth.name,
-      email: auth.email,
-      role: auth.role,
-    };
-    await Storage.setItem(USER_STORAGE_KEY, JSON.stringify(userProfile));
-    if (__DEV__) console.log(`💾 [AUTH] Session saved for ${auth.email}`);
+    await setAuthSession(auth);
   },
 
   /**
    * Clear session on logout.
    */
   async clearSession(): Promise<void> {
-    await Storage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-    await Storage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-    await Storage.removeItem(USER_STORAGE_KEY);
-    if (__DEV__) console.log('🚪 [AUTH] Session cleared / user logged out');
+    await clearAuthSession();
   },
 
   /**
-   * Retrieve saved JWT token.
+   * Retrieve saved JWT token from authoritative session.
    */
   async getSavedToken(): Promise<string | null> {
-    return await Storage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    const session = await getAuthSession();
+    return session?.token || null;
   },
 
   /**
-   * Retrieve saved refresh token.
+   * Retrieve saved refresh token from authoritative session.
    */
   async getSavedRefreshToken(): Promise<string | null> {
-    return await Storage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    const session = await getAuthSession();
+    return session?.refreshToken || null;
   },
 
   /**
-   * Retrieve saved user object from storage.
+   * Retrieve saved user object from authoritative session.
    */
   async getSavedUser(): Promise<User | null> {
-    const raw = await Storage.getItem(USER_STORAGE_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as User;
-    } catch {
-      return null;
-    }
+    const session = await getAuthSession();
+    return session?.user || null;
+  },
+
+  /**
+   * Retrieve the complete authoritative session record.
+   */
+  async getSession(): Promise<StoredSession | null> {
+    return await getAuthSession();
   },
 
   /**
@@ -130,8 +144,11 @@ export const authService = {
    */
   async updateProfile(params: { name: string }): Promise<User> {
     const response = await api.put<User>('/auth/profile', params);
-    if (response.data) {
-      await Storage.setItem(USER_STORAGE_KEY, JSON.stringify(response.data));
+    if (response.data?._id) {
+      await updateAuthSessionUser((current) => ({
+        ...current,
+        ...response.data,
+      }));
     }
     return response.data;
   },
@@ -162,5 +179,17 @@ export const authService = {
       settings
     );
     return response.data;
+  },
+
+  /**
+   * Permanently delete user account & all associated routine data (App Store / Play Store compliance).
+   */
+  async deleteAccount(): Promise<void> {
+    const savedUser = await authService.getSavedUser();
+    await api.delete('/auth/account');
+    if (savedUser?._id) {
+      await offlineQueue.clearPendingRoutine(undefined, savedUser._id).catch(() => {});
+    }
+    await authService.clearSession();
   },
 };

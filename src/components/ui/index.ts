@@ -31,3 +31,4 @@ export * from './CircadianCelebrationBurst';
 export * from './AlarmCard';
 export * from './AlarmSetupModal';
 export * from './AlarmRingingModal';
+export * from './AppErrorBoundary';

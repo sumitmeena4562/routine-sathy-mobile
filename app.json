@@ -2,7 +2,7 @@
   "expo": {
     "name": "Routine Sathy",
     "slug": "routine-sathy-mobile",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "routinesathymobile",
@@ -10,11 +10,16 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.sathy.routinesathy",
-      "supportsTablet": true
+      "buildNumber": "4",
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"],
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.sathy.routinesathy",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "backgroundColor": "#0A3326",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -28,7 +33,9 @@
         "SCHEDULE_EXACT_ALARM",
         "USE_EXACT_ALARM",
         "POST_NOTIFICATIONS",
-        "USE_FULL_SCREEN_INTENT"
+        "USE_FULL_SCREEN_INTENT",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
     },
     "web": {
@@ -57,12 +64,19 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/icon.png",
+          "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#F59E0B"
         }
       ],
       "expo-updates",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": true
+        }
+      ],
       "expo-asset"
     ],
     "updates": {

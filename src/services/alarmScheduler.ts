@@ -1,5 +1,5 @@
-import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { Storage } from '@/utils/storage';
 import { CircadianAlarmConfig, DEFAULT_ALARM_CONFIG } from '../types/alarm';
 import { getNextAlarmDate, calculateSleepCycles } from '../utils/circadianAlarm';
 
@@ -69,6 +69,12 @@ class AlarmSchedulerService {
         lightColor: '#6366F1',
       });
 
+      await notif.setNotificationChannelAsync('routine-reminders', {
+        name: 'Daily Routine Reminders',
+        importance: notif.AndroidImportance?.DEFAULT ?? 3,
+        lightColor: '#1E9E5A',
+      });
+
       this.hasInitializedChannels = true;
     } catch {
       // Channel initialization fallback
@@ -94,13 +100,7 @@ class AlarmSchedulerService {
 
   async loadConfig(): Promise<CircadianAlarmConfig> {
     try {
-      let raw: string | null = null;
-      if (Platform.OS !== 'web') {
-        raw = await SecureStore.getItemAsync(STORAGE_KEY);
-      } else if (typeof localStorage !== 'undefined') {
-        raw = localStorage.getItem(STORAGE_KEY);
-      }
-
+      const raw = await Storage.getItem(STORAGE_KEY);
       if (raw) {
         return { ...DEFAULT_ALARM_CONFIG, ...JSON.parse(raw) };
       }
@@ -113,11 +113,7 @@ class AlarmSchedulerService {
   async saveConfig(config: CircadianAlarmConfig): Promise<void> {
     try {
       const str = JSON.stringify(config);
-      if (Platform.OS !== 'web') {
-        await SecureStore.setItemAsync(STORAGE_KEY, str);
-      } else if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, str);
-      }
+      await Storage.setItem(STORAGE_KEY, str);
     } catch {
       // Storage save fallback
     }
@@ -254,6 +250,7 @@ class AlarmSchedulerService {
           title: '⏰ Alarm Snooze',
           body: `Your ${minutes}-minute circadian snooze is up! Time to get moving.`,
           sound: true,
+          priority: notif.AndroidNotificationPriority?.MAX,
           data: {
             type: ALARM_NOTIFICATION_TAG,
             sound: config.sound,
@@ -263,6 +260,8 @@ class AlarmSchedulerService {
         trigger: {
           type: notif.SchedulableTriggerInputTypes?.DATE ?? 'date',
           date: snoozeDate,
+          channelId: 'circadian-alarm',
+          delivery: 'alarmClock',
         },
       });
     } catch {
@@ -298,6 +297,8 @@ class AlarmSchedulerService {
     const hasPermission = await this.requestPermissions();
     if (!hasPermission) return;
 
+    await this.initChannels();
+
     try {
       const targetHour = type === 'morning' ? 7 : 21;
       const targetMinute = 0;
@@ -315,6 +316,7 @@ class AlarmSchedulerService {
           type: notif.SchedulableTriggerInputTypes?.DAILY ?? 'daily',
           hour: targetHour,
           minute: targetMinute,
+          channelId: 'routine-reminders',
         },
       });
     } catch {
@@ -353,6 +355,30 @@ class AlarmSchedulerService {
       };
     } catch {
       return () => {};
+    }
+  }
+
+  /**
+   * Check if app was cold-launched by tapping an alarm notification when app was killed
+   */
+  async checkLaunchNotification(onAlarmFired: (data: any) => void): Promise<void> {
+    const notif = getNotifications();
+    if (!notif?.getLastNotificationResponseAsync) return;
+
+    try {
+      const lastResponse = await notif.getLastNotificationResponseAsync();
+      const identifier = lastResponse?.notification?.request?.identifier;
+      const data = lastResponse?.notification?.request?.content?.data;
+
+      if (data && data.type === ALARM_NOTIFICATION_TAG) {
+        if (identifier) {
+          if (this.handledNotificationIds.has(identifier)) return;
+          this.handledNotificationIds.add(identifier);
+        }
+        onAlarmFired(data);
+      }
+    } catch {
+      // Fallback
     }
   }
 }

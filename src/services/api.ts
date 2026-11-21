@@ -1,12 +1,55 @@
 import { Platform } from 'react-native';
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
-import { Storage } from '@/utils/storage';
+import {
+  AUTH_SESSION_STORAGE_KEY,
+  AUTH_TOKEN_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  getAuthSession,
+  clearAuthSession,
+  updateAuthSessionTokens,
+} from './authSession';
 
-export const AUTH_TOKEN_STORAGE_KEY = 'routine_sathy_auth_token_v1';
-export const REFRESH_TOKEN_STORAGE_KEY = 'routine_sathy_refresh_token_v1';
-export const USER_STORAGE_KEY = 'routine_sathy_auth_user_v1';
+export {
+  AUTH_SESSION_STORAGE_KEY,
+  AUTH_TOKEN_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+};
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    _skipAuthRefresh?: boolean;
+    _retry?: boolean;
+    _retryCount?: number;
+    _requestStartTime?: number;
+  }
+}
+
+const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : process.env.NODE_ENV !== 'production';
+
+type AuthEventListener = () => void;
+const sessionExpiredListeners: Set<AuthEventListener> = new Set();
+
+export const authEvents = {
+  onSessionExpired(listener: AuthEventListener): () => void {
+    sessionExpiredListeners.add(listener);
+    return () => {
+      sessionExpiredListeners.delete(listener);
+    };
+  },
+  emitSessionExpired() {
+    sessionExpiredListeners.forEach((listener) => {
+      try {
+        listener();
+      } catch {
+        // Ignore listener error
+      }
+    });
+  },
+};
 
 /**
  * Resolves the appropriate base API URL depending on environment and platform.
@@ -28,7 +71,7 @@ function getApiBaseUrl(): string {
   const configuredUrl = process.env.EXPO_PUBLIC_API_URL;
 
   // 1. Release / Standalone APK builds: Guaranteed live cloud backend (HTTPS)
-  if (!__DEV__) {
+  if (!isDev) {
     return configuredUrl && configuredUrl.startsWith('https://')
       ? configuredUrl
       : cloudBackendUrl;
@@ -69,7 +112,7 @@ function getApiBaseUrl(): string {
 }
 
 const resolvedBaseUrl = getApiBaseUrl();
-if (__DEV__) {
+if (isDev) {
   console.log(`🌐 [API INIT] Base URL resolved to: ${resolvedBaseUrl}`);
 }
 
@@ -89,15 +132,15 @@ api.interceptors.request.use(
     (config as any)._requestStartTime = Date.now();
 
     try {
-      const token = await Storage.getItem(AUTH_TOKEN_STORAGE_KEY);
-      if (token && config.headers) {
-        config.headers.Authorization = `Bearer ${token}`;
+      const session = await getAuthSession();
+      if (session?.token && config.headers && !config.headers.Authorization) {
+        config.headers.Authorization = `Bearer ${session.token}`;
       }
     } catch {
       // Continue without token
     }
 
-    if (__DEV__) {
+    if (isDev) {
       const method = (config.method || 'GET').toUpperCase();
       const fullUrl = `${config.baseURL || ''}${config.url || ''}`;
       console.log(`\n🌐 [API REQ] ${method} ${fullUrl}`);
@@ -125,7 +168,7 @@ api.interceptors.request.use(
     return config;
   },
   (error) => {
-    if (__DEV__) {
+    if (isDev) {
       console.error('❌ [API REQ ERROR]', error);
     }
     return Promise.reject(error);
@@ -154,7 +197,7 @@ const processQueue = (error: unknown, token: string | null = null) => {
 // Response Interceptor: Format error message cleanly & log response
 api.interceptors.response.use(
   (response) => {
-    if (__DEV__) {
+    if (isDev) {
       const startTime = (response.config as any)?._requestStartTime;
       const duration = startTime ? `${Date.now() - startTime}ms` : '';
       const method = (response.config.method || 'GET').toUpperCase();
@@ -178,14 +221,14 @@ api.interceptors.response.use(
     return response;
   },
   async (error: AxiosError<{ message?: string }>) => {
-    const config = error.config as (InternalAxiosRequestConfig & { _retry?: boolean; _retryCount?: number }) | undefined;
+    const config = error.config as (InternalAxiosRequestConfig & { _retry?: boolean; _retryCount?: number; _skipAuthRefresh?: boolean }) | undefined;
     const isAuthRoute =
       config?.url?.includes('/auth/login') ||
       config?.url?.includes('/auth/register') ||
       config?.url?.includes('/auth/refresh');
 
-    // 1. Auto-refresh access token on 401 Unauthorized
-    if (error.response?.status === 401 && !isAuthRoute && config && !config._retry) {
+    // 1. Auto-refresh access token on 401 Unauthorized (skipped if _skipAuthRefresh is explicitly true)
+    if (error.response?.status === 401 && !isAuthRoute && config && !config._retry && !config._skipAuthRefresh) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
@@ -202,51 +245,75 @@ api.interceptors.response.use(
       config._retry = true;
       isRefreshing = true;
 
-      try {
-        const savedRefreshToken = await Storage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-        if (!savedRefreshToken) {
-          throw new Error('No refresh token stored');
-        }
+      // Capture snapshot of initiating session
+      const initiatingSession = await getAuthSession();
+      if (!initiatingSession?.refreshToken) {
+        isRefreshing = false;
+        return Promise.reject(error);
+      }
 
-        if (__DEV__) {
+      try {
+        if (isDev) {
           console.log('🔄 [API AUTH] Access token expired, requesting new token with refreshToken...');
         }
 
         const refreshRes = await axios.post<{ success: boolean; token: string; refreshToken?: string }>(
           `${resolvedBaseUrl}/auth/refresh`,
-          { refreshToken: savedRefreshToken },
+          { refreshToken: initiatingSession.refreshToken },
           { headers: { 'Content-Type': 'application/json' }, timeout: 15000 }
         );
 
         const newToken = refreshRes.data.token;
         const newRefreshToken = refreshRes.data.refreshToken;
 
-        await Storage.setItem(AUTH_TOKEN_STORAGE_KEY, newToken);
-        if (newRefreshToken) {
-          await Storage.setItem(REFRESH_TOKEN_STORAGE_KEY, newRefreshToken);
+        // ATOMIC REFRESH BINDING: Ensure session has NOT changed (switched user or cleared) during async refresh!
+        const updated = await updateAuthSessionTokens(
+          initiatingSession.userId,
+          initiatingSession.updatedAt,
+          newToken,
+          newRefreshToken
+        );
+
+        if (!updated) {
+          if (isDev) {
+            console.warn('🚨 [API AUTH] Session changed during token refresh. Aborting replay to protect active session.');
+          }
+          processQueue(new Error('Session changed during token refresh'), null);
+          return Promise.reject(new Error('Session changed during token refresh'));
         }
 
         if (config.headers) {
           config.headers.Authorization = `Bearer ${newToken}`;
         }
 
-        if (__DEV__) {
+        if (isDev) {
           console.log('✅ [API AUTH] Access token refreshed successfully, replaying queued requests');
         }
 
         processQueue(null, newToken);
         return api(config);
       } catch (refreshErr) {
-        if (__DEV__) {
+        if (isDev) {
           console.warn('❌ [API AUTH] Refresh token exchange failed, clearing session:', refreshErr);
         }
         processQueue(refreshErr, null);
-        await Storage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-        await Storage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-        await Storage.removeItem(USER_STORAGE_KEY);
+
+        // Only clear session if the active session STILL belongs to the user that initiated the refresh!
+        const currentSession = await getAuthSession();
+        if (currentSession && currentSession.userId === initiatingSession.userId) {
+          await clearAuthSession();
+          authEvents.emitSessionExpired();
+        }
+
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;
+      }
+    }
+
+    if (error.response?.status === 401 && config?._skipAuthRefresh) {
+      if (isDev) {
+        console.warn('🔒 [API AUTH] Request marked _skipAuthRefresh received 401. Rejecting immediately without token refresh or retry.');
       }
     }
 
@@ -258,14 +325,14 @@ api.interceptors.response.use(
       (error.message === 'Network Error' || error.code === 'ECONNABORTED' || error.message.includes('timeout'))
     ) {
       config._retryCount = (config._retryCount || 0) + 1;
-      if (__DEV__) {
+      if (isDev) {
         console.warn(`🔄 [API RETRY] Retrying ${config.method?.toUpperCase()} ${config.url} after transient network drop...`);
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
       return api(config);
     }
 
-    if (__DEV__) {
+    if (isDev) {
       const method = (error.config?.method || 'GET').toUpperCase();
       const url = error.config?.url || '';
       const status = error.response?.status || 'ERR';

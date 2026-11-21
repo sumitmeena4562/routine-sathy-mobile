@@ -30,9 +30,16 @@ export function getNextAlarmDate(config: CircadianAlarmConfig): Date | null {
   const targetMin = parseInt(minStr, 10);
 
   const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const isTodayDismissed = Boolean(
+    config.lastDismissedDate === todayStr && config.lastDismissedTime === config.time
+  );
+
+  // If today's alarm has already been dismissed, start searching from tomorrow (offset = 1)
+  const startOffset = isTodayDismissed ? 1 : 0;
 
   // Check next 7 days for the closest active day
-  for (let offset = 0; offset <= 7; offset++) {
+  for (let offset = startOffset; offset <= 7; offset++) {
     const candidate = new Date(now);
     candidate.setDate(now.getDate() + offset);
     candidate.setHours(targetHour, targetMin, 0, 0);

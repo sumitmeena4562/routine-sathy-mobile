@@ -9,6 +9,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { triggerHaptic } from '@/utils/haptics';
+import { openLegalUrl, LEGAL_URLS } from '@/utils/legal';
 
 import {
   AuthScreenLayout,
@@ -280,11 +281,27 @@ export default function SignUpScreen() {
         {/* Terms & Privacy Note */}
         <Text style={styles.termsText}>
           By continuing, you agree to our{' '}
-          <Text style={styles.termsLink}>
+          <Text
+            style={styles.termsLink}
+            onPress={() => {
+              triggerHaptic('selection');
+              openLegalUrl(LEGAL_URLS.termsOfService);
+            }}
+            accessibilityRole="link"
+            accessibilityLabel="Terms of Service"
+            accessibilityHint="Opens Terms of Service in browser">
             Terms of Service
           </Text>{' '}
           and{' '}
-          <Text style={styles.termsLink}>
+          <Text
+            style={styles.termsLink}
+            onPress={() => {
+              triggerHaptic('selection');
+              openLegalUrl(LEGAL_URLS.privacyPolicy);
+            }}
+            accessibilityRole="link"
+            accessibilityLabel="Privacy Policy"
+            accessibilityHint="Opens Privacy Policy in browser">
             Privacy Policy
           </Text>
           .

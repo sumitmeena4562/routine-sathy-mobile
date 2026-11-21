@@ -1,5 +1,5 @@
 import { api } from './api';
-import {
+import type {
   HabitItem,
   RoutineData,
   RoutineStats,
@@ -31,15 +31,30 @@ export const routineService = {
   /**
    * Creates or updates a routine for a specific date.
    * Score is calculated on the server.
+   * Optional token binds the request explicitly to a verified user session (used for secure offline flush).
+   * Token-bound requests automatically disable 401 token refresh retry (_skipAuthRefresh) to prevent
+   * cross-account replay under a switched account's credentials.
    */
-  async saveRoutine(input: SaveRoutineInput): Promise<RoutineData> {
+  async saveRoutine(
+    input: SaveRoutineInput,
+    options?: { token?: string; skipAuthRefresh?: boolean }
+  ): Promise<RoutineData> {
     const payload = {
       ...input,
       date: input.date || getTodayDateString(),
     };
+    const requestConfig = (options?.token || options?.skipAuthRefresh)
+      ? {
+          headers: options?.token
+            ? { Authorization: `Bearer ${options.token}` }
+            : undefined,
+          _skipAuthRefresh: options?.skipAuthRefresh ?? Boolean(options?.token),
+        }
+      : undefined;
     const response = await api.post<{ data: RoutineData; message?: string }>(
       '/routines',
-      payload
+      payload,
+      requestConfig
     );
     return response.data.data;
   },

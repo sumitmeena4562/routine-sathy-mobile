@@ -124,6 +124,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
+  // Clear in-memory auth state after remote account deletion only if active session still owns deleted ID
+  useEffect(() => {
+    return authService.onAccountDeleted((deletedUserId) => {
+      if (activeSessionRef.current?.userId === deletedUserId) {
+        activeSessionRef.current = null;
+        setToken(null);
+        setUser(null);
+      }
+    });
+  }, []);
+
   const login = useCallback(async (credentials: LoginCredentials): Promise<AuthResponse> => {
     const data = await authService.login(credentials);
     activeSessionRef.current = { userId: data._id, token: data.token };

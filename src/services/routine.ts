@@ -15,15 +15,54 @@ export function getTodayDateString(): string {
   return `${year}-${month}-${day}`;
 }
 
+export interface RoutineRequestOptions {
+  token?: string;
+  skipAuthRefresh?: boolean;
+}
+
+/**
+ * Builds an owner-bound Axios request config for routine endpoints.
+ * Ensures explicit tokens bind Authorization directly without ambient-session
+ * fallback and disable 401 refresh replay by default.
+ */
+function buildRoutineRequestConfig(options?: RoutineRequestOptions) {
+  if (options?.token !== undefined) {
+    const trimmedToken = options.token.trim();
+    if (!trimmedToken) {
+      throw new Error('Explicit authentication token must be non-empty.');
+    }
+    return {
+      headers: { Authorization: `Bearer ${trimmedToken}` },
+      _skipAuthRefresh: options.skipAuthRefresh ?? true,
+    };
+  }
+
+  if (options?.skipAuthRefresh) {
+    return {
+      headers: undefined,
+      _skipAuthRefresh: true,
+    };
+  }
+
+  return undefined;
+}
+
 export const routineService = {
   /**
    * Fetches today's routine for the logged-in user.
    * Returns RoutineData if logged, or null if no routine exists yet.
+   * Optional token/skipAuthRefresh binds the request to a verified session
+   * and prevents 401 cross-account refresh/replay.
    */
-  async getTodayRoutine(dateString?: string): Promise<RoutineData | null> {
+  async getTodayRoutine(
+    dateString?: string,
+    options?: RoutineRequestOptions
+  ): Promise<RoutineData | null> {
     const date = dateString || getTodayDateString();
+    const requestConfig = buildRoutineRequestConfig(options);
     const response = await api.get<{ data: RoutineData | null; message?: string }>(
-      `/routines/today?date=${date}`
+      `/routines/today?date=${date}`,
+      requestConfig
     );
     return response.data.data;
   },
@@ -37,20 +76,13 @@ export const routineService = {
    */
   async saveRoutine(
     input: SaveRoutineInput,
-    options?: { token?: string; skipAuthRefresh?: boolean }
+    options?: RoutineRequestOptions
   ): Promise<RoutineData> {
     const payload = {
       ...input,
       date: input.date || getTodayDateString(),
     };
-    const requestConfig = (options?.token || options?.skipAuthRefresh)
-      ? {
-          headers: options?.token
-            ? { Authorization: `Bearer ${options.token}` }
-            : undefined,
-          _skipAuthRefresh: options?.skipAuthRefresh ?? Boolean(options?.token),
-        }
-      : undefined;
+    const requestConfig = buildRoutineRequestConfig(options);
     const response = await api.post<{ data: RoutineData; message?: string }>(
       '/routines',
       payload,
@@ -71,11 +103,18 @@ export const routineService = {
 
   /**
    * Updates or saves custom habit definitions for the user.
+   * Optional token/skipAuthRefresh binds the request to a verified session
+   * and prevents 401 cross-account refresh/replay.
    */
-  async updateUserHabits(habits: HabitItem[]): Promise<HabitItem[]> {
+  async updateUserHabits(
+    habits: HabitItem[],
+    options?: RoutineRequestOptions
+  ): Promise<HabitItem[]> {
+    const requestConfig = buildRoutineRequestConfig(options);
     const response = await api.put<{ success: boolean; habits: HabitItem[] }>(
       '/auth/habits',
-      { habits }
+      { habits },
+      requestConfig
     );
     return response.data.habits || [];
   },

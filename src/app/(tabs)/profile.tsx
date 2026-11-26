@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -41,15 +47,23 @@ import {
 import { UserGoals } from '@/types/routine';
 import { Storage } from '@/utils/storage';
 import { openLegalUrl, LEGAL_URLS } from '@/utils/legal';
+import { getVerifiedSession } from '@/utils/offlineQueue';
 
 const STORAGE_KEY_HAPTIC = 'routine_sathy_haptic_enabled';
 const STORAGE_KEY_SOUND = 'routine_sathy_sound_enabled';
+
+const DEFAULT_PROFILE_GOALS: UserGoals = {
+  targetWakeUp: '06:00',
+  targetWater: 3.0,
+  targetStudy: 4.0,
+};
 
 export default function ProfileScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { preference, setPreference } = useThemeContext();
   const { user, logout, refreshUser } = useAuth();
+  const activeUserId = user?._id;
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
 
@@ -58,11 +72,7 @@ export default function ProfileScreen() {
   const horizontalPadding = isTablet ? 32 : 20;
 
   // Circadian & Targets State (Initialized with standard defaults for instantaneous zero-flicker render)
-  const [goals, setGoals] = useState<UserGoals>({
-    targetWakeUp: '06:00',
-    targetWater: 3.0,
-    targetStudy: 4.0,
-  });
+  const [goals, setGoals] = useState<UserGoals>(DEFAULT_PROFILE_GOALS);
   const [hasGoalsChanged, setHasGoalsChanged] = useState(false);
   const [savingGoals, setSavingGoals] = useState(false);
 
@@ -97,15 +107,107 @@ export default function ProfileScreen() {
     message: string;
   } | null>(null);
 
-  // Load user goals and persistent sensory preferences
+  const [prevUserId, setPrevUserId] = useState<string | undefined>(activeUserId);
+
+  // Synchronous UI & pending-mutation reset when authenticated user changes
+  if (activeUserId !== prevUserId) {
+    setPrevUserId(activeUserId);
+    setGoals(DEFAULT_PROFILE_GOALS);
+    setHasGoalsChanged(false);
+    setSavingGoals(false);
+    setMorningReminder(user?.settings?.morningReminder ?? true);
+    setEveningReminder(user?.settings?.eveningReminder ?? true);
+    setHapticEnabled(true);
+    setSoundEnabled(false);
+    setEditProfileModal(false);
+    setEditName(user?.name || '');
+    setSavingProfile(false);
+    setPasswordModal(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordError('');
+    setSavingPassword(false);
+    setLoggingOut(false);
+    setIsDeletingAccount(false);
+    setToast(null);
+  }
+
+  const isMountedRef = useRef<boolean>(true);
+  const activeUserIdRef = useRef<string | undefined>(activeUserId);
+  const authGenerationRef = useRef<number>(0);
+
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (activeUserIdRef.current !== activeUserId) {
+      authGenerationRef.current += 1;
+    }
+    activeUserIdRef.current = activeUserId;
+  }, [activeUserId]);
+
+  const hasSameOwnerAndGeneration = useCallback(
+    (ownerId: string, expectedGen: number): boolean => {
+      return (
+        isMountedRef.current &&
+        activeUserIdRef.current === ownerId &&
+        authGenerationRef.current === expectedGen
+      );
+    },
+    []
+  );
+
+  const verifyActiveOwner = useCallback(
+    async (ownerId: string, expectedGen: number, expectedToken?: string) => {
+      if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        return null;
+      }
+      const session = await getVerifiedSession(ownerId);
+      if (
+        !session ||
+        session.userId !== ownerId ||
+        (expectedToken && session.token !== expectedToken) ||
+        !hasSameOwnerAndGeneration(ownerId, expectedGen)
+      ) {
+        return null;
+      }
+      return session;
+    },
+    [hasSameOwnerAndGeneration]
+  );
+
+  // Load user goals and persistent sensory preferences strictly for verified active user
+  useEffect(() => {
+    if (!activeUserId) {
+      return;
+    }
+
+    let cancelled = false;
+    const targetUserId = activeUserId;
+    const expectedGen = authGenerationRef.current;
+
     async function initProfile() {
       try {
+        const verified = await verifyActiveOwner(targetUserId, expectedGen);
+        if (cancelled || !verified) {
+          return;
+        }
+
         const [goalsRes, storedHaptic, storedSound] = await Promise.all([
           routineService.getUserGoals(),
           Storage.getItem(STORAGE_KEY_HAPTIC),
           Storage.getItem(STORAGE_KEY_SOUND),
         ]);
+
+        const postVerified = await verifyActiveOwner(targetUserId, expectedGen, verified.token);
+        if (cancelled || !postVerified) {
+          return;
+        }
 
         if (goalsRes) {
           setGoals(goalsRes);
@@ -121,9 +223,11 @@ export default function ProfileScreen() {
       }
     }
     initProfile();
-  }, []);
 
-
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserId, verifyActiveOwner]);
 
   const triggerHaptic = useCallback(
     (type: 'light' | 'success' | 'warning') => {
@@ -143,19 +247,35 @@ export default function ProfileScreen() {
   // Silently revalidate user goals when screen gains focus (if user is not actively editing)
   useFocusEffect(
     useCallback(() => {
-      if (!hasGoalsChanged) {
-        routineService
-          .getUserGoals()
-          .then((res) => {
-            if (res) setGoals(res);
-          })
-          .catch(() => {});
+      const targetUserId = activeUserIdRef.current;
+      const expectedGen = authGenerationRef.current;
+      if (!targetUserId || hasGoalsChanged) {
+        return;
       }
-    }, [hasGoalsChanged])
+
+      let cancelled = false;
+      (async () => {
+        try {
+          const verified = await verifyActiveOwner(targetUserId, expectedGen);
+          if (cancelled || !verified) return;
+          const res = await routineService.getUserGoals();
+          const postVerified = await verifyActiveOwner(targetUserId, expectedGen, verified.token);
+          if (cancelled || !postVerified || !res) return;
+          setGoals(res);
+        } catch {
+          // Focus refresh fallback
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+      };
+    }, [hasGoalsChanged, verifyActiveOwner])
   );
 
   // Adjust routine targets locally
   const adjustGoalWake = (deltaMin: number) => {
+    if (!activeUserId || activeUserId !== activeUserIdRef.current) return;
     triggerHaptic('light');
     if (!goals) return;
     const [h, m] = (goals.targetWakeUp || '06:00').split(':').map(Number);
@@ -168,6 +288,7 @@ export default function ProfileScreen() {
   };
 
   const adjustGoalWater = (delta: number) => {
+    if (!activeUserId || activeUserId !== activeUserIdRef.current) return;
     triggerHaptic('light');
     if (!goals) return;
     const cur = goals.targetWater || 3.0;
@@ -177,6 +298,7 @@ export default function ProfileScreen() {
   };
 
   const adjustGoalStudy = (delta: number) => {
+    if (!activeUserId || activeUserId !== activeUserIdRef.current) return;
     triggerHaptic('light');
     if (!goals) return;
     const cur = goals.targetStudy || 4.0;
@@ -186,11 +308,21 @@ export default function ProfileScreen() {
   };
 
   const handleSaveGoals = async () => {
-    if (!goals) return;
+    const ownerId = activeUserId?.trim();
+    const expectedGen = authGenerationRef.current;
+    if (!goals || !ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
+
+    const goalsSnapshot = { ...goals };
     setSavingGoals(true);
     triggerHaptic('light');
     try {
-      await routineService.updateUserGoals(goals);
+      const verified = await verifyActiveOwner(ownerId, expectedGen);
+      if (!verified) return;
+
+      await routineService.updateUserGoals(goalsSnapshot);
+      const postVerified = await verifyActiveOwner(ownerId, expectedGen, verified.token);
+      if (!postVerified) return;
+
       setHasGoalsChanged(false);
       triggerHaptic('success');
       setToast({
@@ -200,14 +332,18 @@ export default function ProfileScreen() {
         message: 'Your daily circadian targets have been updated.',
       });
     } catch {
-      setToast({
-        visible: true,
-        title: 'Error',
-        type: 'error',
-        message: 'Could not save targets. Please try again.',
-      });
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setToast({
+          visible: true,
+          title: 'Error',
+          type: 'error',
+          message: 'Could not save targets. Please try again.',
+        });
+      }
     } finally {
-      setSavingGoals(false);
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setSavingGoals(false);
+      }
     }
   };
 
@@ -216,34 +352,85 @@ export default function ProfileScreen() {
     key: 'morning' | 'evening' | 'haptic' | 'sound',
     val: boolean
   ) => {
-    triggerHaptic('light');
-    if (key === 'morning') setMorningReminder(val);
-    if (key === 'evening') setEveningReminder(val);
+    const targetOwnerId = activeUserId?.trim();
+    const expectedGen = authGenerationRef.current;
+
     if (key === 'haptic') {
+      if (!targetOwnerId || targetOwnerId !== activeUserIdRef.current?.trim()) return;
+      triggerHaptic('light');
       setHapticEnabled(val);
       Storage.setItem(STORAGE_KEY_HAPTIC, String(val)).catch(() => {});
+      return;
     }
     if (key === 'sound') {
+      if (!targetOwnerId || targetOwnerId !== activeUserIdRef.current?.trim()) return;
+      triggerHaptic('light');
       setSoundEnabled(val);
       Storage.setItem(STORAGE_KEY_SOUND, String(val)).catch(() => {});
+      return;
+    }
+
+    if (!targetOwnerId || !hasSameOwnerAndGeneration(targetOwnerId, expectedGen)) {
+      return;
+    }
+
+    triggerHaptic('light');
+
+    const reminderEpoch = alarmScheduler.getNotificationEpoch();
+    const nextMorning = key === 'morning' ? val : morningReminder;
+    const nextEvening = key === 'evening' ? val : eveningReminder;
+
+    const initialSession = await verifyActiveOwner(targetOwnerId, expectedGen);
+    if (!initialSession) {
+      return;
     }
 
     if (key === 'morning') {
       setMorningReminder(val);
-      alarmScheduler.scheduleDailyReminder('morning', val).catch(() => {});
+      await alarmScheduler
+        .scheduleDailyReminder('morning', val, {
+          ownerId: targetOwnerId,
+          epoch: reminderEpoch,
+        })
+        .catch(() => {});
     }
     if (key === 'evening') {
       setEveningReminder(val);
-      alarmScheduler.scheduleDailyReminder('evening', val).catch(() => {});
+      await alarmScheduler
+        .scheduleDailyReminder('evening', val, {
+          ownerId: targetOwnerId,
+          epoch: reminderEpoch,
+        })
+        .catch(() => {});
     }
 
-    if (key === 'morning' || key === 'evening') {
-      try {
-        await authService.updateSettings({
-          morningReminder: key === 'morning' ? val : morningReminder,
-          eveningReminder: key === 'evening' ? val : eveningReminder,
-        });
-      } catch {
+    try {
+      const preSyncSession = await verifyActiveOwner(
+        targetOwnerId,
+        expectedGen,
+        initialSession.token
+      );
+      if (!preSyncSession) {
+        return;
+      }
+
+      await authService.updateSettings(
+        {
+          morningReminder: nextMorning,
+          eveningReminder: nextEvening,
+        },
+        {
+          token: preSyncSession.token,
+          skipAuthRefresh: true,
+        }
+      );
+    } catch {
+      const postFailOwnerOk = await verifyActiveOwner(
+        targetOwnerId,
+        expectedGen,
+        initialSession.token
+      );
+      if (postFailOwnerOk) {
         setToast({
           visible: true,
           title: 'Sync Notice',
@@ -256,15 +443,29 @@ export default function ProfileScreen() {
 
   // Save updated profile name
   const handleSaveProfile = async () => {
-    if (!editName.trim()) {
+    const ownerId = activeUserId?.trim();
+    const expectedGen = authGenerationRef.current;
+    if (!ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
       setToast({ visible: true, title: 'Notice', type: 'error', message: 'Name cannot be empty.' });
       return;
     }
+
     setSavingProfile(true);
     triggerHaptic('light');
     try {
-      await authService.updateProfile({ name: editName.trim() });
+      const verified = await verifyActiveOwner(ownerId, expectedGen);
+      if (!verified) return;
+
+      await authService.updateProfile({ name: trimmedName });
+      const postVerified = await verifyActiveOwner(ownerId, expectedGen, verified.token);
+      if (!postVerified) return;
+
       await refreshUser();
+      if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
+
       setEditProfileModal(false);
       triggerHaptic('success');
       setToast({
@@ -274,19 +475,27 @@ export default function ProfileScreen() {
         message: 'Your name was saved successfully.',
       });
     } catch {
-      setToast({
-        visible: true,
-        title: 'Error',
-        type: 'error',
-        message: 'Could not update profile. Please try again.',
-      });
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setToast({
+          visible: true,
+          title: 'Error',
+          type: 'error',
+          message: 'Could not update profile. Please try again.',
+        });
+      }
     } finally {
-      setSavingProfile(false);
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setSavingProfile(false);
+      }
     }
   };
 
   // Change password submit (8 characters minimum to match backend contract)
   const handleChangePassword = async () => {
+    const ownerId = activeUserId?.trim();
+    const expectedGen = authGenerationRef.current;
+    if (!ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
+
     setPasswordError('');
     if (!currentPassword) {
       setPasswordError('Please enter your current password.');
@@ -301,10 +510,19 @@ export default function ProfileScreen() {
       return;
     }
 
+    const currentPwd = currentPassword;
+    const nextPwd = newPassword;
+
     setSavingPassword(true);
     triggerHaptic('light');
     try {
-      await authService.changePassword({ currentPassword, newPassword });
+      const verified = await verifyActiveOwner(ownerId, expectedGen);
+      if (!verified) return;
+
+      await authService.changePassword({ currentPassword: currentPwd, newPassword: nextPwd });
+      const postVerified = await verifyActiveOwner(ownerId, expectedGen, verified.token);
+      if (!postVerified) return;
+
       setPasswordModal(false);
       setCurrentPassword('');
       setNewPassword('');
@@ -317,31 +535,51 @@ export default function ProfileScreen() {
         message: 'Password changed successfully.',
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Current password incorrect.';
-      setPasswordError(msg);
-      triggerHaptic('warning');
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        const msg = err instanceof Error ? err.message : 'Current password incorrect.';
+        setPasswordError(msg);
+        triggerHaptic('warning');
+      }
     } finally {
-      setSavingPassword(false);
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setSavingPassword(false);
+      }
     }
   };
 
   const handleLogout = () => {
+    const ownerId = activeUserId?.trim();
+    const expectedGen = authGenerationRef.current;
+    if (!ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
+
     triggerHaptic('warning');
 
     const executeLogout = async () => {
+      if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
       setLoggingOut(true);
       try {
         await logout();
-        router.replace('/welcome');
+        if (!isMountedRef.current) return;
+        const currentOwner = activeUserIdRef.current?.trim();
+        if (!currentOwner || currentOwner === ownerId) {
+          router.replace('/welcome');
+        }
       } catch {
-        setToast({
-          visible: true,
-          title: 'Error',
-          type: 'error',
-          message: 'Failed to log out. Please try again.',
-        });
+        if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+          setToast({
+            visible: true,
+            title: 'Error',
+            type: 'error',
+            message: 'Failed to log out. Please try again.',
+          });
+        }
       } finally {
-        setLoggingOut(false);
+        if (
+          isMountedRef.current &&
+          (!activeUserIdRef.current || activeUserIdRef.current === ownerId)
+        ) {
+          setLoggingOut(false);
+        }
       }
     };
 
@@ -356,31 +594,57 @@ export default function ProfileScreen() {
   };
 
   const handleDeleteAccount = () => {
+    const ownerId = activeUserId?.trim();
+    const expectedGen = authGenerationRef.current;
+    if (!ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
+
     triggerHaptic('warning');
 
     const executeDelete = async () => {
+      if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
       setIsDeletingAccount(true);
       try {
-        await authService.deleteAccount();
+        const result = await authService.deleteAccount();
+        if (!isMountedRef.current) return;
+        const currentOwner = activeUserIdRef.current?.trim();
+        if (currentOwner && currentOwner !== ownerId) {
+          // Another account signed in concurrently; do not leak toast or redirect them.
+          return;
+        }
         setToast({
           visible: true,
-          title: 'Account Deleted',
-          type: 'success',
-          message: 'Your account and all routines have been permanently removed.',
+          title: result.notificationCleanupComplete
+            ? 'Account Deleted'
+            : 'Account Deleted (Warning)',
+          type: result.notificationCleanupComplete ? 'success' : 'error',
+          message: result.notificationCleanupComplete
+            ? 'Your account and all routines have been permanently removed.'
+            : `Your account was deleted, but scheduled notifications could not be cleared (${result.notificationCleanupError || 'cleanup failed'}).`,
         });
         setTimeout(() => {
-          router.replace('/welcome');
-        }, 500);
+          if (!isMountedRef.current) return;
+          const delayedOwner = activeUserIdRef.current?.trim();
+          if (!delayedOwner || delayedOwner === ownerId) {
+            router.replace('/welcome');
+          }
+        }, result.notificationCleanupComplete ? 500 : 1200);
       } catch (err: any) {
-        const msg = err.response?.data?.message || 'Could not delete account. Please try again.';
-        setToast({
-          visible: true,
-          title: 'Error',
-          type: 'error',
-          message: msg,
-        });
+        if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+          const msg = err.response?.data?.message || 'Could not delete account. Please try again.';
+          setToast({
+            visible: true,
+            title: 'Error',
+            type: 'error',
+            message: msg,
+          });
+        }
       } finally {
-        setIsDeletingAccount(false);
+        if (
+          isMountedRef.current &&
+          (!activeUserIdRef.current || activeUserIdRef.current === ownerId)
+        ) {
+          setIsDeletingAccount(false);
+        }
       }
     };
 

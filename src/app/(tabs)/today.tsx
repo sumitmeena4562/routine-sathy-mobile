@@ -859,7 +859,7 @@ export default function TodayScreen() {
       return {
         next: {
           ...prev,
-          wakeUpTime: undefined,
+          wakeUpTime: null,
           score: nextBreakdown.totalScore,
         },
         toastMsg: 'Wake-up entry reset',

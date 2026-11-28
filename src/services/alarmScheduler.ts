@@ -639,13 +639,8 @@ class AlarmSchedulerService {
             const optimal = recommendations.find((r) => r.isRecommended) || recommendations[0];
 
             if (optimal) {
-              const [bHourStr, bMinStr] = optimal.bedtime.split(':');
-              const bHour = parseInt(bHourStr, 10);
-              const bMin = parseInt(bMinStr, 10);
-
-              const bedtimeDate = new Date(nextAlarmDate);
-              bedtimeDate.setDate(nextAlarmDate.getDate() - 1);
-              bedtimeDate.setHours(bHour, bMin, 0, 0);
+              const offsetMinutes = 15 + optimal.cycles * 90;
+              const bedtimeDate = new Date(nextAlarmDate.getTime() - offsetMinutes * 60 * 1000);
 
               const now = new Date();
               if (bedtimeDate.getTime() > now.getTime()) {

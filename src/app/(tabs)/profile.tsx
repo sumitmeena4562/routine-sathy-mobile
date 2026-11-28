@@ -199,7 +199,7 @@ export default function ProfileScreen() {
         }
 
         const [goalsRes, storedHaptic, storedSound] = await Promise.all([
-          routineService.getUserGoals(),
+          routineService.getUserGoals({ token: verified.token, skipAuthRefresh: true }),
           Storage.getItem(STORAGE_KEY_HAPTIC),
           Storage.getItem(STORAGE_KEY_SOUND),
         ]);
@@ -258,7 +258,7 @@ export default function ProfileScreen() {
         try {
           const verified = await verifyActiveOwner(targetUserId, expectedGen);
           if (cancelled || !verified) return;
-          const res = await routineService.getUserGoals();
+          const res = await routineService.getUserGoals({ token: verified.token, skipAuthRefresh: true });
           const postVerified = await verifyActiveOwner(targetUserId, expectedGen, verified.token);
           if (cancelled || !postVerified || !res) return;
           setGoals(res);
@@ -319,7 +319,7 @@ export default function ProfileScreen() {
       const verified = await verifyActiveOwner(ownerId, expectedGen);
       if (!verified) return;
 
-      await routineService.updateUserGoals(goalsSnapshot);
+      await routineService.updateUserGoals(goalsSnapshot, { token: verified.token, skipAuthRefresh: true });
       const postVerified = await verifyActiveOwner(ownerId, expectedGen, verified.token);
       if (!postVerified) return;
 

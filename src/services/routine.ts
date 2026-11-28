@@ -121,21 +121,34 @@ export const routineService = {
 
   /**
    * Retrieves default targets/goals for the user.
+   * Optional token/skipAuthRefresh binds the request to a verified session
+   * and prevents 401 cross-account refresh/replay.
    */
-  async getUserGoals(): Promise<UserGoals> {
+  async getUserGoals(
+    options?: RoutineRequestOptions
+  ): Promise<UserGoals> {
+    const requestConfig = buildRoutineRequestConfig(options);
     const response = await api.get<{ success: boolean; goals: UserGoals }>(
-      '/auth/goals'
+      '/auth/goals',
+      requestConfig
     );
     return response.data.goals;
   },
 
   /**
    * Updates default targets/goals for the user.
+   * Optional token/skipAuthRefresh binds the request to a verified session
+   * and prevents 401 cross-account refresh/replay.
    */
-  async updateUserGoals(goals: Partial<UserGoals>): Promise<UserGoals> {
+  async updateUserGoals(
+    goals: Partial<UserGoals>,
+    options?: RoutineRequestOptions
+  ): Promise<UserGoals> {
+    const requestConfig = buildRoutineRequestConfig(options);
     const response = await api.put<{ success: boolean; goals: UserGoals }>(
       '/auth/goals',
-      goals
+      goals,
+      requestConfig
     );
     return response.data.goals;
   },

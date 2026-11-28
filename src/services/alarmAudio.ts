@@ -4,10 +4,10 @@ import { AlarmSoundId } from '../types/alarm';
 
 // Bundled offline-first local circadian sound assets
 const LOCAL_SOUND_SOURCES: Record<AlarmSoundId, any> = {
-  'sunrise-forest': require('../../assets/sounds/sunrise-forest.wav'),
-  'ocean-waves': require('../../assets/sounds/ocean-waves.wav'),
-  'zen-bowl': require('../../assets/sounds/zen-bowl.wav'),
-  'energetic-dawn': require('../../assets/sounds/energetic-dawn.wav'),
+  'sunrise-forest': require('../../assets/sounds/sunrise_forest.wav'),
+  'ocean-waves': require('../../assets/sounds/ocean_waves.wav'),
+  'zen-bowl': require('../../assets/sounds/zen_bowl.wav'),
+  'energetic-dawn': require('../../assets/sounds/energetic_dawn.wav'),
 };
 
 // Safe runtime resolution for expo-audio

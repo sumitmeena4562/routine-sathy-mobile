@@ -67,10 +67,10 @@
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#F59E0B",
           "sounds": [
-            "./assets/sounds/sunrise-forest.wav",
-            "./assets/sounds/ocean-waves.wav",
-            "./assets/sounds/zen-bowl.wav",
-            "./assets/sounds/energetic-dawn.wav"
+            "./assets/sounds/sunrise_forest.wav",
+            "./assets/sounds/ocean_waves.wav",
+            "./assets/sounds/zen_bowl.wav",
+            "./assets/sounds/energetic_dawn.wav"
           ]
         }
       ],

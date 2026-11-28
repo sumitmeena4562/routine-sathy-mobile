@@ -8,7 +8,7 @@ export interface RoutineData {
   _id?: string;
   user?: string;
   date: string; // YYYY-MM-DD
-  wakeUpTime?: string; // HH:MM
+  wakeUpTime?: string | null; // HH:MM (or null when explicitly reset)
   waterIntake?: number; // Liters
   studyHours?: number; // Hours
   activities: RoutineActivity[];
@@ -19,7 +19,7 @@ export interface RoutineData {
 
 export interface SaveRoutineInput {
   date: string;
-  wakeUpTime?: string;
+  wakeUpTime?: string | null;
   waterIntake?: number;
   studyHours?: number;
   activities?: RoutineActivity[];

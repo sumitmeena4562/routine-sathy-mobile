@@ -5,6 +5,7 @@ import type {
   User,
 } from '@/types/auth';
 import { offlineQueue } from '@/utils/offlineQueue';
+import { alarmScheduler } from './alarmScheduler';
 import { api } from './api';
 import {
   AUTH_SESSION_STORAGE_KEY,
@@ -30,6 +31,36 @@ export {
 };
 
 const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : process.env.NODE_ENV !== 'production';
+
+export interface AuthRequestOptions {
+  token?: string;
+  skipAuthRefresh?: boolean;
+}
+
+type AccountDeletedListener = (deletedUserId: string) => void;
+const accountDeletedListeners = new Set<AccountDeletedListener>();
+
+function buildAuthRequestConfig(options?: AuthRequestOptions) {
+  if (options?.token !== undefined) {
+    const trimmedToken = options.token.trim();
+    if (!trimmedToken) {
+      throw new Error('Explicit authentication token must be non-empty.');
+    }
+    return {
+      headers: { Authorization: `Bearer ${trimmedToken}` },
+      _skipAuthRefresh: options.skipAuthRefresh ?? true,
+    };
+  }
+
+  if (options?.skipAuthRefresh) {
+    return {
+      headers: undefined,
+      _skipAuthRefresh: true,
+    };
+  }
+
+  return undefined;
+}
 
 export const authService = {
   /**
@@ -169,27 +200,99 @@ export const authService = {
 
   /**
    * Update user settings (notifications, reminders).
+   * Optional token/skipAuthRefresh binds the request to a verified session
+   * and prevents 401 cross-account refresh/replay.
    */
-  async updateSettings(settings: {
-    morningReminder?: boolean;
-    eveningReminder?: boolean;
-  }): Promise<{ success: boolean; settings: Record<string, unknown> }> {
+  async updateSettings(
+    settings: {
+      morningReminder?: boolean;
+      eveningReminder?: boolean;
+    },
+    options?: AuthRequestOptions
+  ): Promise<{ success: boolean; settings: Record<string, unknown> }> {
+    const requestConfig = buildAuthRequestConfig(options);
     const response = await api.put<{ success: boolean; settings: Record<string, unknown> }>(
       '/auth/settings',
-      settings
+      settings,
+      requestConfig
     );
     return response.data;
   },
 
   /**
-   * Permanently delete user account & all associated routine data (App Store / Play Store compliance).
+   * Subscribe to owner-scoped account deletion notifications so AuthContext clears
+   * in-memory state only if the deleted user is still active.
    */
-  async deleteAccount(): Promise<void> {
-    const savedUser = await authService.getSavedUser();
+  onAccountDeleted(listener: AccountDeletedListener): () => void {
+    accountDeletedListeners.add(listener);
+    return () => {
+      accountDeletedListeners.delete(listener);
+    };
+  },
+
+  /**
+   * Permanently delete user account & all associated routine data (App Store / Play Store compliance).
+   * Cancels only notifications belonging to the account being deleted and reports cleanup status explicitly.
+   */
+  async deleteAccount(): Promise<DeleteAccountResult> {
+    const initialSession = await getAuthSession();
+    const deletingUserId =
+      initialSession?.userId?.trim() || initialSession?.user?._id?.trim() || '';
+
     await api.delete('/auth/account');
-    if (savedUser?._id) {
-      await offlineQueue.clearPendingRoutine(undefined, savedUser._id).catch(() => {});
+
+    if (deletingUserId) {
+      await offlineQueue.clearPendingRoutine(undefined, deletingUserId).catch(() => {});
     }
-    await authService.clearSession();
+
+    let notificationCleanupComplete = true;
+    let notificationCleanupError: string | undefined;
+
+    if (deletingUserId) {
+      try {
+        await alarmScheduler.cancelScheduledAlarms({
+          ownerId: deletingUserId,
+          includeReminders: true,
+          throwOnError: true,
+        });
+      } catch (cleanupErr: unknown) {
+        notificationCleanupComplete = false;
+        notificationCleanupError =
+          cleanupErr instanceof Error ? cleanupErr.message : 'Failed to cancel scheduled notifications.';
+        console.error(
+          '❌ [AUTH] Account deleted, but notification cleanup failed:',
+          cleanupErr
+        );
+      }
+    }
+
+    const latestSession = await getAuthSession();
+    const sessionMatchesDeletedUser =
+      !deletingUserId || !latestSession || latestSession.userId.trim() === deletingUserId;
+
+    if (sessionMatchesDeletedUser) {
+      await authService.clearSession();
+      if (deletingUserId) {
+        accountDeletedListeners.forEach((listener) => {
+          try {
+            listener(deletingUserId);
+          } catch {
+            // Ignore listener failure
+          }
+        });
+      }
+    }
+
+    return {
+      ...(deletingUserId ? { deletedUserId: deletingUserId } : {}),
+      notificationCleanupComplete,
+      ...(notificationCleanupError ? { notificationCleanupError } : {}),
+    };
   },
 };
+
+export interface DeleteAccountResult {
+  deletedUserId?: string;
+  notificationCleanupComplete: boolean;
+  notificationCleanupError?: string;
+}

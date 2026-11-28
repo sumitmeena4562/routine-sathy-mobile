@@ -358,6 +358,15 @@ api.interceptors.response.use(
       errorMessage = 'Request timed out. Please check your internet connection.';
     }
 
-    return Promise.reject(new Error(errorMessage));
+    const rejectedError = new Error(errorMessage) as Error & {
+      status?: number;
+      response?: AxiosError['response'];
+    };
+    if (error.response) {
+      rejectedError.status = error.response.status;
+      rejectedError.response = error.response;
+    }
+
+    return Promise.reject(rejectedError);
   }
 );

@@ -22,6 +22,15 @@ export interface QuarantinedOfflineRoutine {
   timestamp: number;
   reason: string;
   quarantinedAt: number;
+  ownerId?: string;
+  recoverable?: boolean;
+}
+
+export interface QueuePendingRoutineResult {
+  status: 'queued' | 'quarantined';
+  ownerId?: string;
+  dateKey: string;
+  reason?: string;
 }
 
 export function getUserQueueStorageKey(userId: string): string {
@@ -90,13 +99,16 @@ async function appendToUserQueue(
 ): Promise<void> {
   const key = getUserQueueStorageKey(ownerId);
   let existingMap: Record<string, OfflinePendingRoutine> = {};
-  try {
-    const raw = await Storage.getItem(key);
-    if (raw) {
-      existingMap = JSON.parse(raw) as Record<string, OfflinePendingRoutine>;
+  const raw = await Storage.getItem(key);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        existingMap = parsed as Record<string, OfflinePendingRoutine>;
+      }
+    } catch {
+      existingMap = {};
     }
-  } catch {
-    existingMap = {};
   }
 
   const existingData = existingMap[dateKey]?.data || {};
@@ -117,29 +129,161 @@ async function appendToUserQueue(
 /**
  * Quarantines an unverified legacy, unauthenticated, or rejected routine.
  * Prevents data loss while guaranteeing data can NEVER sync without verified ownership.
+ * Storage read/write failures intentionally propagate to callers.
  */
 async function appendToQuarantine(
   dateKey: string,
   routine: Partial<RoutineData>,
   timestamp: number,
-  reason: string
+  reason: string,
+  options?: { ownerId?: string; recoverable?: boolean }
 ): Promise<void> {
-  try {
-    let quarantineList: QuarantinedOfflineRoutine[] = [];
-    const raw = await Storage.getItem(OFFLINE_QUARANTINE_KEY);
-    if (raw) {
-      quarantineList = JSON.parse(raw) as QuarantinedOfflineRoutine[];
+  let quarantineList: QuarantinedOfflineRoutine[] = [];
+  const raw = await Storage.getItem(OFFLINE_QUARANTINE_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        quarantineList = parsed as QuarantinedOfflineRoutine[];
+      }
+    } catch {
+      quarantineList = [];
     }
-    quarantineList.push({
-      originalDateKey: dateKey,
-      data: routine,
-      timestamp,
-      reason,
-      quarantinedAt: Date.now(),
-    });
-    await Storage.setItem(OFFLINE_QUARANTINE_KEY, JSON.stringify(quarantineList));
-  } catch {
-    // Storage fallback
+  }
+  quarantineList.push({
+    originalDateKey: dateKey,
+    data: routine,
+    timestamp,
+    reason,
+    quarantinedAt: Date.now(),
+    ...(options?.ownerId ? { ownerId: options.ownerId } : {}),
+    ...(typeof options?.recoverable === 'boolean' ? { recoverable: options.recoverable } : {}),
+  });
+  await Storage.setItem(OFFLINE_QUARANTINE_KEY, JSON.stringify(quarantineList));
+}
+
+/**
+ * Safely recovers quarantined payloads whose original owner was recorded when no
+ * conflicting account was signed in, strictly after the owner's session is re-verified.
+ */
+async function recoverQuarantinedForVerifiedUser(verifiedUserId: string): Promise<number> {
+  try {
+    const rawQuarantine = await Storage.getItem(OFFLINE_QUARANTINE_KEY);
+    if (!rawQuarantine) return 0;
+
+    let quarantineList: QuarantinedOfflineRoutine[] = [];
+    try {
+      const parsed = JSON.parse(rawQuarantine);
+      if (!Array.isArray(parsed) || parsed.length === 0) return 0;
+      quarantineList = parsed as QuarantinedOfflineRoutine[];
+    } catch {
+      return 0;
+    }
+
+    const recoverableEntries = quarantineList
+      .filter(
+        (q) =>
+          q &&
+          q.recoverable === true &&
+          q.reason === 'session_cleared_pending_recovery' &&
+          q.ownerId === verifiedUserId &&
+          (!q.data?.user || q.data.user.trim() === verifiedUserId)
+      )
+      .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+    if (recoverableEntries.length === 0) return 0;
+
+    // Re-verify active session before mutating queue storage
+    const reVerified = await getVerifiedSession(verifiedUserId);
+    if (!reVerified || reVerified.userId !== verifiedUserId) {
+      return 0;
+    }
+
+    const key = getUserQueueStorageKey(verifiedUserId);
+    let existingMap: Record<string, OfflinePendingRoutine> = {};
+    const rawQueue = await Storage.getItem(key);
+    if (rawQueue) {
+      try {
+        const parsedQueue = JSON.parse(rawQueue);
+        if (parsedQueue && typeof parsedQueue === 'object') {
+          existingMap = parsedQueue as Record<string, OfflinePendingRoutine>;
+        }
+      } catch {
+        existingMap = {};
+      }
+    }
+
+    let recoveredCount = 0;
+    const recoveredSet = new Set(recoverableEntries);
+
+    for (const entry of recoverableEntries) {
+      const dateKey = entry.originalDateKey || entry.data?.date || new Date().toISOString().split('T')[0];
+      const existing = existingMap[dateKey];
+      const entryTs = entry.timestamp || 0;
+
+      // Preserve any newer offline mutation recorded after re-login
+      if (!existing || (existing.timestamp || 0) <= entryTs) {
+        const existingData = existing?.data || {};
+        existingMap[dateKey] = {
+          userId: verifiedUserId,
+          data: {
+            ...existingData,
+            ...entry.data,
+            user: verifiedUserId,
+            activities: entry.data?.activities || existingData.activities,
+          },
+          timestamp: entryTs || Date.now(),
+        };
+        recoveredCount++;
+      }
+    }
+
+    await Storage.setItem(key, JSON.stringify(existingMap));
+
+    // Re-read quarantine to avoid dropping concurrent quarantine additions by other paths
+    const latestRawQuarantine = await Storage.getItem(OFFLINE_QUARANTINE_KEY);
+    if (latestRawQuarantine) {
+      let latestList: QuarantinedOfflineRoutine[] = [];
+      try {
+        const parsedLatest = JSON.parse(latestRawQuarantine);
+        if (Array.isArray(parsedLatest)) {
+          latestList = parsedLatest as QuarantinedOfflineRoutine[];
+        }
+      } catch {
+        latestList = [];
+      }
+
+      const remaining = latestList.filter((q) => {
+        if (recoveredSet.has(q)) return false;
+        const matchesSameSnapshot =
+          q &&
+          q.recoverable === true &&
+          q.reason === 'session_cleared_pending_recovery' &&
+          q.ownerId === verifiedUserId &&
+          recoverableEntries.some(
+            (r) =>
+              r.originalDateKey === q.originalDateKey &&
+              r.timestamp === q.timestamp &&
+              r.quarantinedAt === q.quarantinedAt
+          );
+        return !matchesSameSnapshot;
+      });
+
+      if (remaining.length === 0) {
+        await Storage.removeItem(OFFLINE_QUARANTINE_KEY);
+      } else {
+        await Storage.setItem(OFFLINE_QUARANTINE_KEY, JSON.stringify(remaining));
+      }
+    }
+
+    if (isDev && recoveredCount > 0) {
+      console.log(`♻️ [OFFLINE QUEUE] Recovered ${recoveredCount} quarantined routine(s) for verified user [${verifiedUserId}]`);
+    }
+
+    return recoveredCount;
+  } catch (err) {
+    console.error('❌ [OFFLINE QUEUE] Failed to recover quarantined routines:', err);
+    return 0;
   }
 }
 
@@ -249,6 +393,9 @@ export const offlineQueue = {
       // Ensure any legacy queues are migrated or quarantined
       await migrateLegacyQueues();
 
+      // Safely recover any owner-verified quarantined routines for this user
+      await recoverQuarantinedForVerifiedUser(session.userId);
+
       const key = getUserQueueStorageKey(session.userId);
       const raw = await Storage.getItem(key);
       if (raw) {
@@ -270,41 +417,111 @@ export const offlineQueue = {
 
   /**
    * Save or merge a failed mutation into the user-scoped multi-date offline queue.
+   * Rejects on storage read/write failure so callers never confuse failed persistence with success.
    */
-  async queuePendingRoutine(routine: Partial<RoutineData>, targetUserId?: string): Promise<void> {
-    try {
-      const session = await getVerifiedSession(targetUserId);
-      const dateKey = routine.date || new Date().toISOString().split('T')[0];
+  async queuePendingRoutine(
+    routine: Partial<RoutineData>,
+    targetUserId?: string
+  ): Promise<QueuePendingRoutineResult> {
+    const session = await getVerifiedSession(targetUserId);
+    const dateKey = routine.date || new Date().toISOString().split('T')[0];
 
-      if (!session) {
-        // If caller passed an explicit targetUserId that mismatched the active session, reject it
-        if (targetUserId && targetUserId.trim()) {
-          if (isDev) {
-            console.warn(
-              `🚨 [OFFLINE QUEUE] Rejected enqueue: caller targetUserId [${targetUserId.trim()}] mismatched active session.`
-            );
-          }
-          await appendToQuarantine(dateKey, routine, Date.now(), 'identity_mismatch_rejected');
-          return;
-        }
+    if (!session) {
+      const activeSession = await getAuthSession();
+      const trimmedTargetId = targetUserId?.trim() || '';
+      const payloadOwnerId = typeof routine.user === 'string' ? routine.user.trim() : '';
 
-        // If no user is authenticated at all, quarantine unauthenticated data to prevent data loss
+      // If ANOTHER user is actively logged in, reject mismatch cleanly as non-recoverable
+      if (activeSession && trimmedTargetId && activeSession.userId.trim() !== trimmedTargetId) {
         if (isDev) {
-          console.warn('⚠️ [OFFLINE QUEUE] No authenticated session detected while queuing. Quarantining data.');
+          console.warn(
+            `🚨 [OFFLINE QUEUE] Rejected enqueue: caller targetUserId [${trimmedTargetId}] mismatched active session.`
+          );
         }
-        await appendToQuarantine(dateKey, routine, Date.now(), 'unauthenticated_enqueue');
-        return;
+        await appendToQuarantine(dateKey, routine, Date.now(), 'identity_mismatch_rejected', {
+          recoverable: false,
+        });
+        return {
+          status: 'quarantined',
+          dateKey,
+          reason: 'identity_mismatch_rejected',
+        };
       }
 
-      // Enqueue strictly under the verified session's userId
-      // Overwrite any routine.user with the verified session.userId
-      await appendToUserQueue(session.userId, dateKey, routine, Date.now());
-      if (isDev) {
-        console.log(`💾 [OFFLINE QUEUE] Routine saved to offline queue for user [${session.userId}] date [${dateKey}]`);
+      // Session was already cleared (no conflicting account signed in) and owner is explicitly identified
+      if (!activeSession && trimmedTargetId) {
+        const ownerConsistent = !payloadOwnerId || payloadOwnerId === trimmedTargetId;
+        const reason = ownerConsistent
+          ? 'session_cleared_pending_recovery'
+          : 'identity_mismatch_rejected';
+
+        if (isDev) {
+          console.warn(
+            `⚠️ [OFFLINE QUEUE] Session cleared for [${trimmedTargetId}]. Quarantining payload (recoverable=${ownerConsistent}).`
+          );
+        }
+        await appendToQuarantine(dateKey, routine, Date.now(), reason, {
+          ownerId: ownerConsistent ? trimmedTargetId : undefined,
+          recoverable: ownerConsistent,
+        });
+        return {
+          status: 'quarantined',
+          ownerId: ownerConsistent ? trimmedTargetId : undefined,
+          dateKey,
+          reason,
+        };
       }
-    } catch {
-      // Storage fallback
+
+      if (trimmedTargetId) {
+        if (isDev) {
+          console.warn(
+            `🚨 [OFFLINE QUEUE] Rejected enqueue: active session invalid for targetUserId [${trimmedTargetId}].`
+          );
+        }
+        await appendToQuarantine(dateKey, routine, Date.now(), 'identity_mismatch_rejected', {
+          recoverable: false,
+        });
+        return {
+          status: 'quarantined',
+          dateKey,
+          reason: 'identity_mismatch_rejected',
+        };
+      }
+
+      // Unauthenticated enqueue with no explicit target user
+      if (isDev) {
+        console.warn('⚠️ [OFFLINE QUEUE] No authenticated session detected while queuing. Quarantining data.');
+      }
+      await appendToQuarantine(dateKey, routine, Date.now(), 'unauthenticated_enqueue', {
+        recoverable: false,
+      });
+      return {
+        status: 'quarantined',
+        dateKey,
+        reason: 'unauthenticated_enqueue',
+      };
     }
+
+    // Enqueue strictly under the verified session's userId
+    // Overwrite any routine.user with the verified session.userId
+    await appendToUserQueue(session.userId, dateKey, routine, Date.now());
+    if (isDev) {
+      console.log(`💾 [OFFLINE QUEUE] Routine saved to offline queue for user [${session.userId}] date [${dateKey}]`);
+    }
+    return {
+      status: 'queued',
+      ownerId: session.userId,
+      dateKey,
+    };
+  },
+
+  /**
+   * Recover any quarantined routines belonging strictly to the currently verified user.
+   */
+  async recoverQuarantinedRoutines(userId?: string): Promise<number> {
+    const session = await getVerifiedSession(userId);
+    if (!session) return 0;
+    return recoverQuarantinedForVerifiedUser(session.userId);
   },
 
   /**
@@ -320,6 +537,25 @@ export const offlineQueue = {
       const key = getUserQueueStorageKey(session.userId);
       if (!dateKey) {
         await Storage.removeItem(key);
+        // Also purge any recoverable quarantine entries owned by this user (e.g. account deletion)
+        try {
+          const rawQuarantine = await Storage.getItem(OFFLINE_QUARANTINE_KEY);
+          if (rawQuarantine) {
+            const parsed = JSON.parse(rawQuarantine);
+            if (Array.isArray(parsed)) {
+              const remaining = (parsed as QuarantinedOfflineRoutine[]).filter(
+                (q) => q?.ownerId !== session.userId
+              );
+              if (remaining.length === 0) {
+                await Storage.removeItem(OFFLINE_QUARANTINE_KEY);
+              } else {
+                await Storage.setItem(OFFLINE_QUARANTINE_KEY, JSON.stringify(remaining));
+              }
+            }
+          }
+        } catch {
+          // Ignore quarantine parse error on account purge
+        }
         return;
       }
 

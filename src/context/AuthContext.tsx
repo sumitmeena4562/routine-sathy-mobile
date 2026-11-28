@@ -3,8 +3,10 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
+import { router } from 'expo-router';
 import { authService } from '@/services/auth';
 import { authEvents } from '@/services/api';
 import { alarmScheduler } from '@/services/alarmScheduler';
@@ -33,52 +35,109 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  // Active session snapshot tracker to prevent background validation from overwriting newer logins or account switches
+  const activeSessionRef = useRef<{ userId: string; token: string } | null>(null);
+
   // Initialize session on app startup
   useEffect(() => {
+    let isCancelled = false;
+
     async function initAuth() {
       try {
         const savedToken = await authService.getSavedToken();
         const savedUser = await authService.getSavedUser();
 
-        if (savedToken && savedUser) {
+        if (savedToken && savedUser && savedUser._id) {
+          const initialUserId = savedUser._id;
+          const initialToken = savedToken;
+
+          // 1. Immediately restore local session so UI unblocks in ~15ms without network waiting
+          activeSessionRef.current = { userId: initialUserId, token: initialToken };
           setToken(savedToken);
           setUser(savedUser);
+          setIsLoading(false);
 
-          // Verify token validity in background
-          try {
-            const freshUser = await authService.getCurrentUser();
-            setUser(freshUser);
-          } catch (err: any) {
-            // Only clear session if server explicitly rejected auth with 401 (invalid or revoked token).
-            // Do NOT log out if user is offline, network timed out, or connection failed.
-            if (err?.response?.status === 401) {
-              await authService.clearSession();
-              setToken(null);
-              setUser(null);
-            }
-          }
+          // 2. Asynchronously verify token validity in the background (non-blocking)
+          authService
+            .getCurrentUser()
+            .then((freshUser) => {
+              if (isCancelled) return;
+              // Guard: Only apply fresh user if the active session still matches the one being verified
+              if (
+                activeSessionRef.current &&
+                activeSessionRef.current.userId === initialUserId &&
+                activeSessionRef.current.token === initialToken
+              ) {
+                setUser(freshUser);
+              }
+            })
+            .catch(async (err: any) => {
+              if (isCancelled) return;
+              // Only handle 401 if the active session still matches the one being verified
+              if (
+                err?.response?.status === 401 &&
+                activeSessionRef.current &&
+                activeSessionRef.current.userId === initialUserId &&
+                activeSessionRef.current.token === initialToken
+              ) {
+                activeSessionRef.current = null;
+                await authService.clearSession();
+                setToken(null);
+                setUser(null);
+                try {
+                  router.replace('/welcome');
+                } catch {
+                  // If router not ready yet, state transition handles it
+                }
+              }
+            });
+          return;
         }
       } catch {
         // Fallback
       } finally {
-        setIsLoading(false);
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
       }
     }
 
     initAuth();
+
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   // Listen for session expiration events from API interceptor
   useEffect(() => {
     const unsub = authEvents.onSessionExpired(() => {
+      activeSessionRef.current = null;
       setToken(null);
       setUser(null);
+      try {
+        router.replace('/welcome');
+      } catch {
+        // Fallback
+      }
     });
     return unsub;
   }, []);
 
+  // Clear in-memory auth state after remote account deletion only if active session still owns deleted ID
+  useEffect(() => {
+    return authService.onAccountDeleted((deletedUserId) => {
+      if (activeSessionRef.current?.userId === deletedUserId) {
+        activeSessionRef.current = null;
+        setToken(null);
+        setUser(null);
+      }
+    });
+  }, []);
+
   const login = useCallback(async (credentials: LoginCredentials): Promise<AuthResponse> => {
     const data = await authService.login(credentials);
+    activeSessionRef.current = { userId: data._id, token: data.token };
     setToken(data.token);
     setUser({
       _id: data._id,
@@ -91,6 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = useCallback(async (credentials: RegisterCredentials): Promise<AuthResponse> => {
     const data = await authService.register(credentials);
+    activeSessionRef.current = { userId: data._id, token: data.token };
     setToken(data.token);
     setUser({
       _id: data._id,
@@ -102,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    activeSessionRef.current = null;
     await authService.clearSession();
     await alarmScheduler.cancelScheduledAlarms().catch(() => {});
     setToken(null);

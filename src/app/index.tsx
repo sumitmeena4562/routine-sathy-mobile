@@ -139,14 +139,17 @@ export default function SplashScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoading, isAuthLoading, navigateNext]);
 
-  // Transition timing: Exactly in the 1.2s – 1.5s sweet spot (1350ms)
+  // Transition timing:
+  // - Returning authenticated users: bypass the artificial 1350ms delay and transition with a minimal 50ms buffer for layout readiness.
+  // - Unauthenticated / fresh-install users: preserve the original 1350ms brand introduction delay.
   useEffect(() => {
     if (isLoading || isAuthLoading) return;
+    const delay = isAuthenticated ? 50 : 1350;
     const timer = setTimeout(() => {
       handleProceed();
-    }, 1350);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [isLoading, isAuthLoading, handleProceed]);
+  }, [isLoading, isAuthLoading, isAuthenticated, handleProceed]);
 
   const animatedFadeStyle = useAnimatedStyle(() => ({
     opacity: fadeOpacity.value,

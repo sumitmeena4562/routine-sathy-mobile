@@ -29,6 +29,7 @@ import {
   StreakHubCard,
 } from '@/components/stats';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/context/AuthContext';
 import { routineService } from '@/services/routine';
 import { Storage } from '@/utils/storage';
 import {
@@ -40,6 +41,8 @@ import { RoutineData, RoutineStats, UserGoals } from '@/types/routine';
 
 export default function StatsScreen() {
   const theme = useTheme();
+  const { user } = useAuth();
+  const userId = user?._id;
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
 
@@ -48,10 +51,11 @@ export default function StatsScreen() {
   const horizontalPadding = isTablet ? 32 : 16;
 
   // Data State
+  const [prevUserId, setPrevUserId] = useState<string | undefined>(userId);
   const [stats, setStats] = useState<RoutineStats | null>(null);
   const [history, setHistory] = useState<RoutineData[]>([]);
   const [goals, setGoals] = useState<UserGoals | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(userId));
   const [refreshing, setRefreshing] = useState(false);
   const [hasError, setHasError] = useState(false);
 
@@ -62,24 +66,44 @@ export default function StatsScreen() {
   const [isTableMode, setIsTableMode] = useState(false);
   const [selectedDayDetail, setSelectedDayDetail] = useState<DayDetailData | null>(null);
 
-  // Stable references for SWR
+  // Reset state synchronously during render when authenticated account changes
+  if (prevUserId !== userId) {
+    setPrevUserId(userId);
+    setStats(null);
+    setHistory([]);
+    setGoals(null);
+    setHasError(false);
+    setSelectedDayDetail(null);
+    setLoading(Boolean(userId));
+  }
+
+  // Stable references for SWR & account-isolation guards
   const statsRef = useRef<RoutineStats | null>(null);
   useEffect(() => {
     statsRef.current = stats;
   }, [stats]);
 
-  // Offline-first instant hydration from local cache
+  const userIdRef = useRef<string | undefined>(userId);
   useEffect(() => {
+    userIdRef.current = userId;
+  }, [userId]);
+
+  // Offline-first instant hydration from user-scoped local cache
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+
     let active = true;
     (async () => {
       try {
         const [cachedStats, cachedHistory, cachedGoals] = await Promise.all([
-          Storage.getItem('cached_stats_summary'),
-          Storage.getItem('cached_stats_history'),
-          Storage.getItem('cached_user_goals'),
+          Storage.getItem(`cached_stats_summary_${userId}`),
+          Storage.getItem(`cached_stats_history_${userId}`),
+          Storage.getItem(`cached_user_goals_${userId}`),
         ]);
 
-        if (!active) return;
+        if (!active || userIdRef.current !== userId) return;
 
         if (cachedStats) {
           try {
@@ -113,10 +137,17 @@ export default function StatsScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [userId]);
 
   // Fetch Stats, Routine History & User Goals in parallel
   const fetchData = useCallback(async (isManualRefresh = false) => {
+    const fetchUserId = userId;
+    if (!fetchUserId) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
       if (!statsRef.current && !isManualRefresh) {
         setLoading(true);
@@ -142,9 +173,13 @@ export default function StatsScreen() {
         }),
       ]);
 
+      if (userIdRef.current !== fetchUserId) {
+        return;
+      }
+
       if (statsData) {
         setStats(statsData);
-        Storage.setItem('cached_stats_summary', JSON.stringify(statsData)).catch(() => {});
+        Storage.setItem(`cached_stats_summary_${fetchUserId}`, JSON.stringify(statsData)).catch(() => {});
         if (__DEV__) {
           console.log('📈 [STATS] Loaded Stats:', {
             currentStreak: statsData.currentStreak,
@@ -156,27 +191,29 @@ export default function StatsScreen() {
       }
       if (historyData && historyData.length > 0) {
         setHistory(historyData);
-        Storage.setItem('cached_stats_history', JSON.stringify(historyData)).catch(() => {});
+        Storage.setItem(`cached_stats_history_${fetchUserId}`, JSON.stringify(historyData)).catch(() => {});
         if (__DEV__) {
           console.log(`📜 [STATS] Loaded History: ${historyData.length} records`);
         }
       }
       if (goalsData) {
         setGoals(goalsData);
-        Storage.setItem('cached_user_goals', JSON.stringify(goalsData)).catch(() => {});
+        Storage.setItem(`cached_user_goals_${fetchUserId}`, JSON.stringify(goalsData)).catch(() => {});
       }
     } catch (err) {
       if (__DEV__) {
         console.error('❌ [STATS] Error in fetchData:', err);
       }
-      if (!statsRef.current) {
+      if (userIdRef.current === fetchUserId && !statsRef.current) {
         setHasError(true);
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (userIdRef.current === fetchUserId) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [userId]);
 
   useFocusEffect(
     useCallback(() => {

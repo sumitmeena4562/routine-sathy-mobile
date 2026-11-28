@@ -38,6 +38,8 @@ async function resolveLocalAssetUri(soundSource: any): Promise<string | any> {
 class AlarmAudioService {
   private player: any = null;
   private isRinging: boolean = false;
+  private playbackEpoch: number = 0;
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
   private rampTimer: ReturnType<typeof setInterval> | null = null;
   private hapticTimer: ReturnType<typeof setInterval> | null = null;
   private currentVolume: number = 1.0;
@@ -66,11 +68,22 @@ class AlarmAudioService {
    */
   async playPreview(soundId: AlarmSoundId): Promise<() => void> {
     await this.stop();
+    const epoch = ++this.playbackEpoch;
     await this.initAudioMode();
+    if (epoch !== this.playbackEpoch) {
+      return () => {
+        this.stop();
+      };
+    }
 
     try {
       const soundSource = LOCAL_SOUND_SOURCES[soundId] || LOCAL_SOUND_SOURCES['sunrise-forest'];
       const resolvedUri = await resolveLocalAssetUri(soundSource);
+      if (epoch !== this.playbackEpoch) {
+        return () => {
+          this.stop();
+        };
+      }
       const audioMod = getAudioModule();
 
       let played = false;
@@ -113,12 +126,21 @@ class AlarmAudioService {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
 
-      const timer = setTimeout(() => {
+      if (this.previewTimer) {
+        clearTimeout(this.previewTimer);
+        this.previewTimer = null;
+      }
+
+      this.previewTimer = setTimeout(() => {
+        this.previewTimer = null;
         this.stop();
       }, 5000);
 
       return () => {
-        clearTimeout(timer);
+        if (this.previewTimer) {
+          clearTimeout(this.previewTimer);
+          this.previewTimer = null;
+        }
         this.stop();
       };
     } catch {
@@ -133,12 +155,18 @@ class AlarmAudioService {
    */
   async startRinging(soundId: AlarmSoundId = 'sunrise-forest', rampMinutes: 0 | 2 | 5 = 0): Promise<void> {
     if (this.isRinging) return;
+    if (this.player || this.webAudio || this.previewTimer) {
+      await this.stop();
+    }
     this.isRinging = true;
+    const epoch = ++this.playbackEpoch;
 
     await this.initAudioMode();
+    if (!this.isRinging || epoch !== this.playbackEpoch) return;
 
     const soundSource = LOCAL_SOUND_SOURCES[soundId] || LOCAL_SOUND_SOURCES['sunrise-forest'];
     const resolvedUri = await resolveLocalAssetUri(soundSource);
+    if (!this.isRinging || epoch !== this.playbackEpoch) return;
 
     // Start at minimum 70% if ramping, otherwise 100% full volume
     this.currentVolume = rampMinutes === 0 ? 1.0 : 0.7;
@@ -236,7 +264,13 @@ class AlarmAudioService {
    * Stop alarm sound and haptics completely
    */
   async stop(): Promise<void> {
+    this.playbackEpoch++;
     this.isRinging = false;
+
+    if (this.previewTimer) {
+      clearTimeout(this.previewTimer);
+      this.previewTimer = null;
+    }
 
     if (this.rampTimer) {
       clearInterval(this.rampTimer);
@@ -272,6 +306,13 @@ class AlarmAudioService {
       } finally {
         this.webAudio = null;
       }
+    }
+
+    try {
+      const audioMod = getAudioModule();
+      await audioMod?.setIsAudioActiveAsync?.(false);
+    } catch {
+      // Audio session deactivation fallback
     }
   }
 

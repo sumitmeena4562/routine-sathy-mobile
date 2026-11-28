@@ -51,11 +51,14 @@ app/build/
 *.der
 *.mobileprovision
 *.xcent
+*credentials*
+credentials.*
 
 # -----------------------------------------------------------------------------
 # 5. Environment Variables & Secrets
 # -----------------------------------------------------------------------------
 .env
+.env.*
 .env.local
 .env.*.local
 .env.development

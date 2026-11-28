@@ -1,4 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,6 +29,7 @@ import {
   Card,
   Toast,
 } from '@/components/ui';
+import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/hooks/use-theme';
 import { getTodayDateString, routineService } from '@/services/routine';
 import {
@@ -31,13 +38,31 @@ import {
   SemanticLightTokens,
   TypographyScale,
 } from '@/theme/tokens.generated';
-import { HabitItem, RoutineActivity } from '@/types/routine';
+import { HabitItem, RoutineActivity, SaveRoutineInput } from '@/types/routine';
 import { DEFAULT_HABITS, getHabitBrandMeta } from '@/constants/habits';
 import { triggerHaptic } from '@/utils/haptics';
+import { getVerifiedSession, offlineQueue } from '@/utils/offlineQueue';
+import { Storage } from '@/utils/storage';
+
+function getRoutineCacheKey(userId: string, dateKey: string): string {
+  return `cached_routine_${userId}_${dateKey}`;
+}
+
+function getDefaultSelectedHabits(): Set<string> {
+  return new Set(['workout', 'meditation']);
+}
+
+function isUnauthorizedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const candidate = err as { response?: { status?: number }; status?: number };
+  return candidate.response?.status === 401 || candidate.status === 401;
+}
 
 export default function AddRoutineScreen() {
   const router = useRouter();
   const theme = useTheme();
+  const { user } = useAuth();
+  const activeUserId = user?._id;
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -60,7 +85,7 @@ export default function AddRoutineScreen() {
   // Habits management
   const [habits, setHabits] = useState<HabitItem[]>(DEFAULT_HABITS);
   const [selectedHabitIds, setSelectedHabitIds] = useState<Set<string>>(
-    new Set(['workout', 'meditation'])
+    () => getDefaultSelectedHabits()
   );
 
   // Inline custom habit creation
@@ -70,21 +95,122 @@ export default function AddRoutineScreen() {
 
   // UI state
   const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(() => Boolean(activeUserId));
   const [toast, setToast] = useState<{
     visible: boolean;
-    type: 'success' | 'error';
+    type: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
 
-  // Load defaults and user habits
+  const [prevUserId, setPrevUserId] = useState<string | undefined>(activeUserId);
+
+  // Synchronous form/habits/metrics/pending reset when authenticated account changes
+  if (activeUserId !== prevUserId) {
+    setPrevUserId(activeUserId);
+    setIsExistingRoutine(false);
+    setTodayWakeUpTime(null);
+    setTodayWaterLogged(0);
+    setTodayStudyLogged(0);
+    setExistingCompletionMap({});
+    setHabits(DEFAULT_HABITS);
+    setSelectedHabitIds(getDefaultSelectedHabits());
+    setIsAddingHabit(false);
+    setNewHabitName('');
+    setAddingHabitLoading(false);
+    setLoading(false);
+    setInitialLoading(Boolean(activeUserId));
+    setToast(null);
+  }
+
+  // Ownership, generation, and double-submission guard refs
+  const isMountedRef = useRef<boolean>(true);
+  const activeUserIdRef = useRef<string | undefined>(activeUserId);
+  const authGenerationRef = useRef<number>(0);
+  const activeSaveOpRef = useRef<string | null>(null);
+  const saveSeqRef = useRef<number>(0);
+  const activeHabitOpRef = useRef<string | null>(null);
+  const habitSeqRef = useRef<number>(0);
+
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (activeUserIdRef.current !== activeUserId) {
+      authGenerationRef.current += 1;
+      activeSaveOpRef.current = null;
+      activeHabitOpRef.current = null;
+    }
+    activeUserIdRef.current = activeUserId;
+  }, [activeUserId]);
+
+  const hasSameOwnerAndGeneration = useCallback(
+    (ownerId: string, expectedGen: number): boolean => {
+      return (
+        isMountedRef.current &&
+        activeUserIdRef.current === ownerId &&
+        authGenerationRef.current === expectedGen
+      );
+    },
+    []
+  );
+
+  const verifyActiveOwnerSession = useCallback(
+    async (ownerId: string, expectedGen: number, expectedToken?: string) => {
+      if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        return null;
+      }
+      const session = await getVerifiedSession(ownerId);
+      if (
+        !session ||
+        session.userId !== ownerId ||
+        (expectedToken && session.token !== expectedToken) ||
+        !hasSameOwnerAndGeneration(ownerId, expectedGen)
+      ) {
+        return null;
+      }
+      return session;
+    },
+    [hasSameOwnerAndGeneration]
+  );
+
+  // Load defaults and user habits strictly scoped to verified active user
+  useEffect(() => {
+    if (!activeUserId) {
+      return;
+    }
+
+    let cancelled = false;
+    const targetUserId = activeUserId;
+    const expectedGen = authGenerationRef.current;
+
     async function loadDefaults() {
       try {
+        const initialSession = await verifyActiveOwnerSession(targetUserId, expectedGen);
+        if (cancelled || !initialSession) {
+          return;
+        }
+
+        const todayDate = getTodayDateString();
         const [todayRoutineRes, serverHabitsRes] = await Promise.allSettled([
-          routineService.getTodayRoutine(),
+          routineService.getTodayRoutine(todayDate, {
+            token: initialSession.token,
+            skipAuthRefresh: true,
+          }),
           routineService.getUserHabits(),
         ]);
+
+        const postLoadSession = await verifyActiveOwnerSession(
+          targetUserId,
+          expectedGen,
+          initialSession.token
+        );
+        if (cancelled || !postLoadSession) {
+          return;
+        }
 
         // 1. Process server habit definitions
         let loadedHabits = DEFAULT_HABITS;
@@ -142,15 +268,24 @@ export default function AddRoutineScreen() {
       } catch {
         // Safe fallback
       } finally {
-        setInitialLoading(false);
+        if (!cancelled && hasSameOwnerAndGeneration(targetUserId, expectedGen)) {
+          setInitialLoading(false);
+        }
       }
     }
 
     loadDefaults();
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserId, hasSameOwnerAndGeneration, verifyActiveOwnerSession]);
 
   // Habit Selection Toggle
   const toggleHabit = (id: string) => {
+    if (!activeUserId || activeUserId !== activeUserIdRef.current) {
+      return;
+    }
     triggerHaptic('light');
     setSelectedHabitIds((prev) => {
       const next = new Set(prev);
@@ -165,6 +300,12 @@ export default function AddRoutineScreen() {
 
   // Add Custom Habit Handler
   const handleAddCustomHabit = async () => {
+    const ownerId = activeUserId;
+    const expectedGen = authGenerationRef.current;
+    if (!ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+      return;
+    }
+
     const trimmed = newHabitName.trim();
     if (!trimmed) {
       setToast({ visible: true, type: 'error', message: 'Please enter a habit name.' });
@@ -183,53 +324,125 @@ export default function AddRoutineScreen() {
       return;
     }
 
+    if (activeHabitOpRef.current !== null || activeSaveOpRef.current !== null || addingHabitLoading) {
+      return;
+    }
+
+    const opId = `${ownerId}_${expectedGen}_${++habitSeqRef.current}`;
+    activeHabitOpRef.current = opId;
+    const baseHabits = habits;
+    const baseSelected = new Set(selectedHabitIds);
+
     setAddingHabitLoading(true);
     triggerHaptic('light');
 
-    const newHabit: HabitItem = {
-      id: `habit-${Date.now()}`,
-      name: trimmed,
-      type: 'boolean',
-      enabled: true,
-    };
-
-    const updatedHabits = [...habits, newHabit];
-    setHabits(updatedHabits);
-    setSelectedHabitIds((prev) => new Set([...prev, newHabit.id]));
-
     try {
-      await routineService.updateUserHabits(updatedHabits);
+      const verified = await verifyActiveOwnerSession(ownerId, expectedGen);
+      if (!verified) {
+        return;
+      }
+
+      const newHabit: HabitItem = {
+        id: `habit-${Date.now()}`,
+        name: trimmed,
+        type: 'boolean',
+        enabled: true,
+      };
+      const updatedHabits = [...baseHabits, newHabit];
+      const nextSelected = new Set(baseSelected);
+      nextSelected.add(newHabit.id);
+
+      setHabits(updatedHabits);
+      setSelectedHabitIds(nextSelected);
+
+      await routineService.updateUserHabits(updatedHabits, {
+        token: verified.token,
+        skipAuthRefresh: true,
+      });
+
+      const postVerified = await verifyActiveOwnerSession(ownerId, expectedGen, verified.token);
+      if (!postVerified) {
+        return;
+      }
+
       triggerHaptic('success');
       setToast({ visible: true, type: 'success', message: `Habit "${trimmed}" added!` });
       setNewHabitName('');
       setIsAddingHabit(false);
     } catch {
-      setToast({ visible: true, type: 'error', message: 'Could not sync habit to server.' });
-      triggerHaptic('warning');
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setToast({ visible: true, type: 'error', message: 'Could not sync habit to server.' });
+        triggerHaptic('warning');
+      }
     } finally {
-      setAddingHabitLoading(false);
+      if (activeHabitOpRef.current === opId) {
+        activeHabitOpRef.current = null;
+      }
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setAddingHabitLoading(false);
+      }
     }
   };
 
   // Delete Habit Handler
   const handleDeleteHabit = (habit: HabitItem) => {
+    const promptOwnerId = activeUserId;
+    const promptGen = authGenerationRef.current;
+    if (!promptOwnerId || !hasSameOwnerAndGeneration(promptOwnerId, promptGen)) {
+      return;
+    }
     triggerHaptic('warning');
 
     const performDelete = async () => {
+      if (
+        !hasSameOwnerAndGeneration(promptOwnerId, promptGen) ||
+        activeHabitOpRef.current !== null ||
+        activeSaveOpRef.current !== null
+      ) {
+        return;
+      }
+
+      const opId = `${promptOwnerId}_${promptGen}_${++habitSeqRef.current}`;
+      activeHabitOpRef.current = opId;
       const updatedHabits = habits.filter((h) => h.id !== habit.id);
-      setHabits(updatedHabits);
-      setSelectedHabitIds((prev) => {
-        const next = new Set(prev);
-        next.delete(habit.id);
-        return next;
-      });
 
       try {
-        await routineService.updateUserHabits(updatedHabits);
+        const verified = await verifyActiveOwnerSession(promptOwnerId, promptGen);
+        if (!verified) {
+          return;
+        }
+
+        setHabits(updatedHabits);
+        setSelectedHabitIds((prev) => {
+          const next = new Set(prev);
+          next.delete(habit.id);
+          return next;
+        });
+
+        await routineService.updateUserHabits(updatedHabits, {
+          token: verified.token,
+          skipAuthRefresh: true,
+        });
+
+        const postVerified = await verifyActiveOwnerSession(
+          promptOwnerId,
+          promptGen,
+          verified.token
+        );
+        if (!postVerified) {
+          return;
+        }
+
         triggerHaptic('success');
         setToast({ visible: true, type: 'success', message: `Habit "${habit.name}" removed.` });
       } catch {
-        setToast({ visible: true, type: 'error', message: 'Could not remove habit from server.' });
+        if (hasSameOwnerAndGeneration(promptOwnerId, promptGen)) {
+          setToast({ visible: true, type: 'error', message: 'Could not remove habit from server.' });
+        }
+      } finally {
+        if (activeHabitOpRef.current === opId) {
+          activeHabitOpRef.current = null;
+        }
       }
     };
 
@@ -249,63 +462,221 @@ export default function AddRoutineScreen() {
     }
   };
 
-  // Save All Changes (Syncs Habits and Today's Routine)
+  // Save All Changes (Syncs Habits and Today's Routine with strict single-session binding)
   const handleSave = async () => {
+    if (activeSaveOpRef.current !== null || loading) {
+      return;
+    }
+
+    const ownerId = activeUserId;
+    const expectedGen = authGenerationRef.current;
+    if (!ownerId || !hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+      return;
+    }
+
+    const saveOpId = `${ownerId}_${expectedGen}_${++saveSeqRef.current}`;
+    activeSaveOpRef.current = saveOpId;
+
+    const todayDate = getTodayDateString();
+    const capturedHabits = habits;
+    const capturedSelectedIds = new Set(selectedHabitIds);
+    const capturedCompletionMap = { ...existingCompletionMap };
+    const capturedWakeUpTime = todayWakeUpTime;
+    const capturedWaterLogged = todayWaterLogged;
+    const capturedStudyLogged = todayStudyLogged;
+
     triggerHaptic('light');
     setLoading(true);
     setToast(null);
 
     // 1. Sync updated habit preferences to profile
-    const syncedHabits = habits.map((h) => ({
+    const syncedHabits = capturedHabits.map((h) => ({
       ...h,
-      enabled: selectedHabitIds.has(h.id),
+      enabled: capturedSelectedIds.has(h.id),
     }));
 
     // 2. Prepare today's routine activities with existing completion preserved
-    const activities: RoutineActivity[] = habits
-      .filter((h) => selectedHabitIds.has(h.id))
+    const activities: RoutineActivity[] = capturedHabits
+      .filter((h) => capturedSelectedIds.has(h.id))
       .map((h) => ({
         activityId: h.id,
         name: h.name,
-        value: existingCompletionMap[h.id] ?? existingCompletionMap[h.name] ?? false,
+        value: capturedCompletionMap[h.id] ?? capturedCompletionMap[h.name] ?? false,
       }));
 
+    const routinePayload: SaveRoutineInput = {
+      date: todayDate,
+      ...(capturedWakeUpTime ? { wakeUpTime: capturedWakeUpTime } : {}),
+      waterIntake: capturedWaterLogged,
+      studyHours: capturedStudyLogged,
+      activities,
+    };
+
+    let boundToken: string | undefined;
+
     try {
+      const initialSession = await verifyActiveOwnerSession(ownerId, expectedGen);
+      if (!initialSession) {
+        return;
+      }
+      boundToken = initialSession.token;
+
       if (__DEV__) {
         console.log('⚙️ [ADD ROUTINE] 1/2 Persisting updated habits...');
       }
 
-      // Step 1: Save updated habit list
-      await routineService.updateUserHabits(syncedHabits);
+      // Step 1: Save updated habit list bound explicitly to initialSession.token
+      await routineService.updateUserHabits(syncedHabits, {
+        token: initialSession.token,
+        skipAuthRefresh: true,
+      });
+
+      // Recheck active owner + session token continuity between Step 1 and Step 2
+      const postHabitsSession = await verifyActiveOwnerSession(
+        ownerId,
+        expectedGen,
+        initialSession.token
+      );
+      if (!postHabitsSession) {
+        return;
+      }
 
       if (__DEV__) {
         console.log('💾 [ADD ROUTINE] 2/2 Saving routine with selected habits...');
       }
 
-      // Step 2: Save the routine activities for today
-      await routineService.saveRoutine({
-        date: getTodayDateString(),
-        wakeUpTime: todayWakeUpTime || undefined,
-        waterIntake: todayWaterLogged,
-        studyHours: todayStudyLogged,
-        activities,
-      });
+      // Step 2: Save the routine activities for today bound to the SAME verified session token
+      try {
+        const saved = await routineService.saveRoutine(routinePayload, {
+          token: postHabitsSession.token,
+          skipAuthRefresh: true,
+        });
 
-      triggerHaptic('success');
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/(tabs)/today');
+        const postSaveSession = await verifyActiveOwnerSession(
+          ownerId,
+          expectedGen,
+          initialSession.token
+        );
+        if (!postSaveSession) {
+          return;
+        }
+
+        await Storage.setItem(
+          getRoutineCacheKey(ownerId, todayDate),
+          JSON.stringify(saved)
+        ).catch(() => {});
+
+        triggerHaptic('success');
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace('/(tabs)/today');
+        }
+      } catch (routineErr: unknown) {
+        // Partial success: Step 1 (updateUserHabits) succeeded, Step 2 (saveRoutine) failed.
+        // Re-verify owner identity strictly before offline queuing or UI messaging.
+        const postFailSession = await verifyActiveOwnerSession(
+          ownerId,
+          expectedGen,
+          initialSession.token
+        );
+        if (!postFailSession) {
+          return;
+        }
+
+        if (isUnauthorizedError(routineErr)) {
+          if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+            return;
+          }
+          setToast({
+            visible: true,
+            type: 'error',
+            message:
+              'Habits synced, but your session expired before saving today\'s routine. Please log in again.',
+          });
+          triggerHaptic('warning');
+          return;
+        }
+
+        try {
+          const queueResult = await offlineQueue.queuePendingRoutine(
+            { ...routinePayload, user: ownerId },
+            ownerId
+          );
+          if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+            return;
+          }
+          if (queueResult.status === 'queued') {
+            triggerHaptic('warning');
+            setToast({
+              visible: true,
+              type: 'info',
+              message: 'Habits synced! Today\'s routine was saved offline and will sync automatically.',
+            });
+          } else {
+            setToast({
+              visible: true,
+              type: 'error',
+              message: `Habits saved, but routine was quarantined (${queueResult.reason || 'unverified'}).`,
+            });
+            triggerHaptic('warning');
+          }
+        } catch (queueErr: unknown) {
+          if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+            return;
+          }
+          const msg =
+            queueErr instanceof Error
+              ? queueErr.message
+              : routineErr instanceof Error
+                ? routineErr.message
+                : 'Could not save routine offline.';
+          setToast({
+            visible: true,
+            type: 'error',
+            message: `Habits saved, but today's routine failed: ${msg}`,
+          });
+          triggerHaptic('warning');
+        }
       }
-    } catch (err: unknown) {
+    } catch (habitsErr: unknown) {
+      const postHabitsErrSession = await verifyActiveOwnerSession(
+        ownerId,
+        expectedGen,
+        boundToken
+      );
+      if (!postHabitsErrSession) {
+        return;
+      }
+
       if (__DEV__) {
-        console.error('❌ [ADD ROUTINE ERROR]', err);
+        console.error('❌ [ADD ROUTINE ERROR]', habitsErr);
       }
-      const msg = err instanceof Error ? err.message : 'Could not save routine. Please try again.';
+
+      // Preserve exact owner-scoped pending routine if failure was transient/non-401
+      if (!isUnauthorizedError(habitsErr)) {
+        await offlineQueue
+          .queuePendingRoutine({ ...routinePayload, user: ownerId }, ownerId)
+          .catch(() => {});
+      }
+
+      if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        return;
+      }
+
+      const msg =
+        habitsErr instanceof Error
+          ? habitsErr.message
+          : 'Could not save routine. Please try again.';
       setToast({ visible: true, type: 'error', message: msg });
       triggerHaptic('warning');
     } finally {
-      setLoading(false);
+      if (activeSaveOpRef.current === saveOpId) {
+        activeSaveOpRef.current = null;
+      }
+      if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
+        setLoading(false);
+      }
     }
   };
 

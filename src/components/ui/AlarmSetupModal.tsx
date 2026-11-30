@@ -349,8 +349,17 @@ function AlarmSetupContent({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
-  const isSmallPhone = screenWidth < 360;
-  const isTablet = screenWidth >= 768;
+  const availableWidth = Math.max(280, screenWidth - insets.left - insets.right);
+  const isSmallPhone = availableWidth < 360;
+  const isLargePhone = availableWidth >= 430 && availableWidth < 768;
+  const isTablet = availableWidth >= 768;
+  const horizontalPad = isSmallPhone ? PrimitiveTokens.space[3] : PrimitiveTokens.space[4];
+  const containerMaxWidth = isTablet ? 520 : isLargePhone ? 460 : 440;
+  const hourMinWidth = isSmallPhone ? 62 : isTablet ? 90 : 78;
+  const periodWidth = isSmallPhone ? 54 : isTablet ? 76 : 68;
+  const kbInputWidth = isSmallPhone ? 58 : isTablet ? 82 : 70;
+  const kbControlHeight = isSmallPhone ? 52 : 60;
+  const dayCircleSize = isSmallPhone ? 34 : isTablet ? 46 : 40;
 
   const { config, updateConfig, alarmSyncIssue } = useAlarmContext();
 
@@ -532,7 +541,9 @@ function AlarmSetupContent({
         style={[
           styles.innerContainer,
           {
-            maxWidth: isTablet ? 480 : 440,
+            maxWidth: containerMaxWidth,
+            paddingLeft: Math.max(insets.left, horizontalPad),
+            paddingRight: Math.max(insets.right, horizontalPad),
             paddingTop: insets.top + (Platform.OS === 'android' ? PrimitiveTokens.space[2] : PrimitiveTokens.space[1]),
           },
         ]}>
@@ -658,7 +669,7 @@ function AlarmSetupContent({
                     onSelectIndex={(idx) =>
                       setTimeParts(idx + 1, minuteVal, periodVal as 'AM' | 'PM')
                     }
-                    width={isSmallPhone ? 68 : 78}
+                    width={hourMinWidth}
                     circular
                     mutedColor={mutedText}
                     selectedColor={theme.colors.text}
@@ -671,7 +682,7 @@ function AlarmSetupContent({
                     onSelectIndex={(idx) =>
                       setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')
                     }
-                    width={isSmallPhone ? 68 : 78}
+                    width={hourMinWidth}
                     circular
                     mutedColor={mutedText}
                     selectedColor={theme.colors.text}
@@ -683,7 +694,7 @@ function AlarmSetupContent({
                     onSelectIndex={(idx) =>
                       setTimeParts(hour12, minuteVal, idx === 1 ? 'PM' : 'AM')
                     }
-                    width={isSmallPhone ? 60 : 68}
+                    width={periodWidth}
                     isPeriod
                     mutedColor={mutedText}
                     selectedColor={theme.colors.text}
@@ -707,6 +718,9 @@ function AlarmSetupContent({
                     style={[
                       styles.kbInput,
                       {
+                        width: kbInputWidth,
+                        height: kbControlHeight,
+                        fontSize: isSmallPhone ? 24 : 28,
                         backgroundColor: cardAltBg,
                         borderColor: accentColor,
                         color: theme.colors.text,
@@ -729,6 +743,9 @@ function AlarmSetupContent({
                     style={[
                       styles.kbInput,
                       {
+                        width: kbInputWidth,
+                        height: kbControlHeight,
+                        fontSize: isSmallPhone ? 24 : 28,
                         backgroundColor: cardAltBg,
                         borderColor: accentColor,
                         color: theme.colors.text,
@@ -744,11 +761,11 @@ function AlarmSetupContent({
                     size="md"
                     haptic={false}
                     style={{
-                      height: 60,
-                      paddingHorizontal: 16,
+                      height: kbControlHeight,
+                      paddingHorizontal: isSmallPhone ? 12 : 16,
                       borderRadius: PrimitiveTokens.radius.lg,
                     }}
-                    textStyle={{ fontSize: 16 }}
+                    textStyle={{ fontSize: isSmallPhone ? 14 : 16 }}
                     accessibilityLabel={`Toggle AM or PM, currently ${periodVal}`}
                   />
                   <Button
@@ -761,8 +778,8 @@ function AlarmSetupContent({
                     size="md"
                     haptic={false}
                     style={{
-                      height: 60,
-                      paddingHorizontal: 16,
+                      height: kbControlHeight,
+                      paddingHorizontal: isSmallPhone ? 12 : 16,
                       borderRadius: PrimitiveTokens.radius.lg,
                     }}
                   />
@@ -854,8 +871,8 @@ function AlarmSetupContent({
                     style={[
                       styles.dayCircle,
                       {
-                        width: isSmallPhone ? 36 : 42,
-                        height: isSmallPhone ? 36 : 42,
+                        width: dayCircleSize,
+                        height: dayCircleSize,
                         backgroundColor: active ? accentColor : cardBg,
                         borderColor: active ? accentColor : lineColor,
                       },
@@ -863,7 +880,10 @@ function AlarmSetupContent({
                     <Text
                       style={[
                         styles.dayCircleText,
-                        { color: active ? accentTextColor : mutedText },
+                        {
+                          fontSize: isSmallPhone ? 12 : isTablet ? 15 : 14,
+                          color: active ? accentTextColor : mutedText,
+                        },
                       ]}>
                       {day.short}
                     </Text>
@@ -1055,7 +1075,10 @@ function AlarmSetupContent({
             size="md"
             pill
             haptic={false}
-            style={styles.saveAlarmBtn}
+            style={[
+              styles.saveAlarmBtn,
+              { width: isSmallPhone ? '76%' : isTablet ? 280 : '64%' },
+            ]}
             accessibilityLabel={enabled ? 'Save alarm' : 'Turn off alarm'}
           />
         </View>
@@ -1082,7 +1105,6 @@ const styles = StyleSheet.create({
   innerContainer: {
     flex: 1,
     width: '100%',
-    paddingHorizontal: PrimitiveTokens.space[4],
   },
   topBar: {
     minHeight: 52,
@@ -1247,6 +1269,7 @@ const styles = StyleSheet.create({
     paddingVertical: PrimitiveTokens.space[2],
     paddingHorizontal: PrimitiveTokens.space[3],
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: PrimitiveTokens.space[2],

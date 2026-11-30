@@ -28,3 +28,23 @@ export function formatTime12hr(timeStr?: string | null): string {
   const displayH = h % 12 || 12;
   return `${displayH}:${m} ${ampm}`;
 }
+
+/**
+ * Parses a 24-hour "HH:mm" string into total minutes since midnight (0..1439).
+ */
+export function parseMinutesFromHHMM(hhmm?: string | null, fallback = '06:00'): number {
+  const [hStr, mStr] = (hhmm || fallback).split(':');
+  const h = Math.max(0, Math.min(23, parseInt(hStr, 10) || 0));
+  const m = Math.max(0, Math.min(59, parseInt(mStr, 10) || 0));
+  return h * 60 + m;
+}
+
+/**
+ * Converts total minutes since midnight into a zero-padded 24-hour "HH:mm" string.
+ */
+export function toHHMM(totalMinutes: number): string {
+  const norm = ((totalMinutes % 1440) + 1440) % 1440;
+  const h = Math.floor(norm / 60);
+  const m = norm % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}

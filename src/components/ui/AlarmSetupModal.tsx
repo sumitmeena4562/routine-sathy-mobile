@@ -1,9 +1,7 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Linking,
   Modal,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -14,7 +12,6 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/hooks/use-theme';
@@ -27,7 +24,9 @@ import { Button } from './Button';
 import { Card } from './Card';
 import { IconButton } from './IconButton';
 import { ScaledText as Text } from './Text';
+import { TimeWheelColumn } from './TimeWheelColumn';
 import { ToggleSwitch } from './ToggleSwitch';
+import { parseMinutesFromHHMM, toHHMM } from '@/utils/dateTime';
 import { AlarmMissionType, AlarmSoundId } from '@/types/alarm';
 import {
   formatAlarmTime12hr,
@@ -82,20 +81,6 @@ const MISSION_OPTIONS: { value: AlarmMissionType; label: string }[] = [
   { value: 'water', label: 'Water' },
   { value: 'math', label: 'Math' },
 ];
-
-function parseMinutesFromHHMM(hhmm: string): number {
-  const [hStr, mStr] = (hhmm || '06:00').split(':');
-  const h = Math.max(0, Math.min(23, parseInt(hStr, 10) || 0));
-  const m = Math.max(0, Math.min(59, parseInt(mStr, 10) || 0));
-  return h * 60 + m;
-}
-
-function toHHMM(totalMinutes: number): string {
-  const norm = ((totalMinutes % 1440) + 1440) % 1440;
-  const h = Math.floor(norm / 60);
-  const m = norm % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
 
 function getRelativeDayLabel(target: Date): string {
   const now = new Date();
@@ -163,181 +148,6 @@ function SegmentedControl<T extends string | number>({
     </View>
   );
 }
-
-interface WheelColumnProps {
-  items: string[];
-  selectedIndex: number;
-  onSelectIndex: (index: number) => void;
-  width: number;
-  isPeriod?: boolean;
-  circular?: boolean;
-  mutedColor: string;
-  selectedColor: string;
-  accessibilityLabel: string;
-}
-
-const WheelColumn = memo(function WheelColumn({
-  items,
-  selectedIndex,
-  onSelectIndex,
-  width,
-  isPeriod = false,
-  circular = false,
-  mutedColor,
-  selectedColor,
-  accessibilityLabel,
-}: WheelColumnProps) {
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const isDraggingRef = useRef(false);
-  const baseCount = items.length;
-  // Render 1 extra wrap item on each end instead of 3x cloning to keep node count low & scrolling fast
-  const renderedItems = useMemo(
-    () => (circular && baseCount > 1 ? [items[baseCount - 1], ...items, items[0]] : items),
-    [circular, baseCount, items]
-  );
-  const leadOffset = circular && baseCount > 1 ? 1 : 0;
-  const lastHapticIdxRef = useRef<number>(leadOffset + selectedIndex);
-
-  useEffect(() => {
-    if (!isDraggingRef.current) {
-      lastHapticIdxRef.current = leadOffset + selectedIndex;
-      scrollRef.current?.scrollTo({
-        y: (leadOffset + selectedIndex) * ITEM_HEIGHT,
-        animated: false,
-      });
-    }
-  }, [selectedIndex, leadOffset]);
-
-  const handleScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (!isDraggingRef.current) return;
-      const rawIdx = Math.max(
-        0,
-        Math.min(
-          renderedItems.length - 1,
-          Math.round(e.nativeEvent.contentOffset.y / ITEM_HEIGHT)
-        )
-      );
-      if (rawIdx !== lastHapticIdxRef.current) {
-        lastHapticIdxRef.current = rawIdx;
-        if (Platform.OS !== 'web') {
-          Haptics.selectionAsync().catch(() => {});
-        }
-      }
-    },
-    [renderedItems.length]
-  );
-
-  const commitOffset = useCallback(
-    (offsetY: number) => {
-      const rawIdx = Math.max(
-        0,
-        Math.min(renderedItems.length - 1, Math.round(offsetY / ITEM_HEIGHT))
-      );
-      let logicalIdx = rawIdx;
-      if (circular && baseCount > 1) {
-        if (rawIdx === 0) {
-          logicalIdx = baseCount - 1;
-          lastHapticIdxRef.current = leadOffset + logicalIdx;
-          scrollRef.current?.scrollTo({
-            y: (leadOffset + logicalIdx) * ITEM_HEIGHT,
-            animated: false,
-          });
-        } else if (rawIdx === renderedItems.length - 1) {
-          logicalIdx = 0;
-          lastHapticIdxRef.current = leadOffset;
-          scrollRef.current?.scrollTo({
-            y: leadOffset * ITEM_HEIGHT,
-            animated: false,
-          });
-        } else {
-          logicalIdx = rawIdx - 1;
-        }
-      }
-      if (logicalIdx !== selectedIndex) {
-        onSelectIndex(logicalIdx);
-      }
-    },
-    [renderedItems.length, circular, baseCount, leadOffset, selectedIndex, onSelectIndex]
-  );
-
-  const handleMomentumEnd = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      isDraggingRef.current = false;
-      commitOffset(e.nativeEvent.contentOffset.y);
-    },
-    [commitOffset]
-  );
-
-  const handleScrollEndDrag = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const vy = e.nativeEvent.velocity?.y ?? 0;
-      if (Math.abs(vy) < 0.05) {
-        isDraggingRef.current = false;
-        commitOffset(e.nativeEvent.contentOffset.y);
-      }
-    },
-    [commitOffset]
-  );
-
-  return (
-    <ScrollView
-      ref={scrollRef}
-      style={[styles.wheelCol, { width }]}
-      showsVerticalScrollIndicator={false}
-      snapToInterval={ITEM_HEIGHT}
-      decelerationRate="fast"
-      nestedScrollEnabled
-      removeClippedSubviews={Platform.OS === 'android'}
-      scrollEventThrottle={16}
-      onScroll={handleScroll}
-      accessibilityLabel={accessibilityLabel}
-      onScrollBeginDrag={() => {
-        isDraggingRef.current = true;
-      }}
-      onScrollEndDrag={handleScrollEndDrag}
-      onMomentumScrollEnd={handleMomentumEnd}
-      contentContainerStyle={styles.wheelContent}>
-      <View style={styles.wheelSpacer} />
-      {renderedItems.map((item, rawIdx) => {
-        const logicalIdx =
-          circular && baseCount > 1
-            ? rawIdx === 0
-              ? baseCount - 1
-              : rawIdx === renderedItems.length - 1
-                ? 0
-                : rawIdx - 1
-            : rawIdx;
-        const isSelected = logicalIdx === selectedIndex;
-        return (
-          <Pressable
-            key={`${item}-${rawIdx}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isSelected }}
-            onPress={() => {
-              if (Platform.OS !== 'web' && !isSelected) {
-                Haptics.selectionAsync().catch(() => {});
-              }
-              scrollRef.current?.scrollTo({ y: rawIdx * ITEM_HEIGHT, animated: true });
-              onSelectIndex(logicalIdx);
-            }}
-            style={styles.wheelItem}>
-            <Text
-              style={[
-                isPeriod ? styles.wheelPeriodText : styles.wheelDigitText,
-                isSelected &&
-                  (isPeriod ? styles.wheelPeriodTextSelected : styles.wheelDigitTextSelected),
-                { color: isSelected ? selectedColor : mutedColor },
-              ]}>
-              {item}
-            </Text>
-          </Pressable>
-        );
-      })}
-      <View style={styles.wheelSpacer} />
-    </ScrollView>
-  );
-});
 
 function AlarmSetupContent({
   onClose,
@@ -663,38 +473,41 @@ function AlarmSetupContent({
                       },
                     ]}
                   />
-                  <WheelColumn
+                  <TimeWheelColumn
                     items={HOURS_12}
                     selectedIndex={hour12 - 1}
                     onSelectIndex={(idx) =>
                       setTimeParts(idx + 1, minuteVal, periodVal as 'AM' | 'PM')
                     }
                     width={hourMinWidth}
+                    itemHeight={ITEM_HEIGHT}
                     circular
                     mutedColor={mutedText}
                     selectedColor={theme.colors.text}
                     accessibilityLabel="Hour"
                   />
                   <Text style={[styles.wheelColon, { color: accentColor }]}>:</Text>
-                  <WheelColumn
+                  <TimeWheelColumn
                     items={MINUTES_60}
                     selectedIndex={minuteVal}
                     onSelectIndex={(idx) =>
                       setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')
                     }
                     width={hourMinWidth}
+                    itemHeight={ITEM_HEIGHT}
                     circular
                     mutedColor={mutedText}
                     selectedColor={theme.colors.text}
                     accessibilityLabel="Minute"
                   />
-                  <WheelColumn
+                  <TimeWheelColumn
                     items={PERIODS}
                     selectedIndex={periodVal === 'PM' ? 1 : 0}
                     onSelectIndex={(idx) =>
                       setTimeParts(hour12, minuteVal, idx === 1 ? 'PM' : 'AM')
                     }
                     width={periodWidth}
+                    itemHeight={ITEM_HEIGHT}
                     isPeriod
                     mutedColor={mutedText}
                     selectedColor={theme.colors.text}

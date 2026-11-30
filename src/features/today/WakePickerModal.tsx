@@ -20,7 +20,7 @@ import {
   IconButton,
   ProgressBar,
   ScaledText as Text,
-  TimeWheelColumn,
+  TimeWheelPicker,
 } from '@/components/ui';
 import {
   formatTime12hr as formatWakeTimeDisplay,
@@ -238,7 +238,7 @@ function WakePickerModalContent({
                 },
               ]}
             />
-            <TimeWheelColumn
+            <TimeWheelPicker
               items={HOURS_12}
               selectedIndex={hour12 - 1}
               onSelectIndex={(idx) =>
@@ -253,7 +253,7 @@ function WakePickerModalContent({
               accessibilityLabel="Hour"
             />
             <Text style={[styles.colon, { color: accentColor }]}>:</Text>
-            <TimeWheelColumn
+            <TimeWheelPicker
               items={MINUTES_60}
               selectedIndex={minuteVal}
               onSelectIndex={(idx) => setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')}
@@ -265,7 +265,7 @@ function WakePickerModalContent({
               selectedColor={theme.colors.text}
               accessibilityLabel="Minute"
             />
-            <TimeWheelColumn
+            <TimeWheelPicker
               items={PERIODS}
               selectedIndex={periodVal === 'PM' ? 1 : 0}
               onSelectIndex={(idx) =>

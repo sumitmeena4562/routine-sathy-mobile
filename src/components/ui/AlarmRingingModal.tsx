@@ -63,7 +63,7 @@ function AlarmRingingContent({ onWakeCompleted }: AlarmRingingModalProps) {
   }, []);
 
   const snoozesLeft = Math.max(0, maxSnoozes - snoozeCount);
-  const canSnooze = snoozesLeft > 0;
+  const canSnooze = (config.snoozeMinutes ?? 5) > 0 && snoozesLeft > 0;
 
   // Gentle breathing pulse animation for the sunrise orb
   const pulseScale = useSharedValue(1);
@@ -133,7 +133,7 @@ function AlarmRingingContent({ onWakeCompleted }: AlarmRingingModalProps) {
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
-    await snoozeAlarm(5);
+    await snoozeAlarm();
   };
 
   // Formatted Current Time & Date

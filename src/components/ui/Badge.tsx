@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
+import { PrimitiveTokens } from '@/theme/tokens.generated';
 
 export type BadgeVariant =
   | 'primary'
@@ -122,7 +123,9 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   text: {
-    fontWeight: '600',
+    fontFamily: PrimitiveTokens.font.family.semibold,
     letterSpacing: 0.2,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
 });

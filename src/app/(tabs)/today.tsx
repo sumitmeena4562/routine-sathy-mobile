@@ -602,6 +602,7 @@ export default function TodayScreen() {
       <AlarmSetupModal
         visible={showAlarmModal}
         onClose={() => setShowAlarmModal(false)}
+        targetWakeUp={goals?.targetWakeUp || '06:00'}
       />
     </View>
   );

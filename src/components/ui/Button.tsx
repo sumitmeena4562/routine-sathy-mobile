@@ -193,6 +193,7 @@ export function Button({
             <View style={styles.leftIcon}>{icon}</View>
           )}
           <Text
+            maxFontSizeMultiplier={1.3}
             style={[
               styles.text,
               {
@@ -218,7 +219,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexDirection: 'row',
     position: 'relative',
-    minHeight: 48,
   },
   contentRow: {
     flexDirection: 'row',
@@ -228,8 +228,9 @@ const styles = StyleSheet.create({
   },
   text: {
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     letterSpacing: -0.2,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   leftIcon: {
     marginRight: 8,

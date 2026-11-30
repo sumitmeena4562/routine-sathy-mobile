@@ -26,6 +26,12 @@ export type AlarmRoutineSyncStatus =
   | 'offline_quarantined'
   | 'save_failed';
 
+export type AlarmSyncIssue =
+  | 'permission_denied'
+  | 'exact_alarm_denied'
+  | 'schedule_failed'
+  | null;
+
 interface AlarmContextType {
   config: CircadianAlarmConfig;
   updateConfig: (updates: Partial<CircadianAlarmConfig>) => Promise<void>;
@@ -37,6 +43,7 @@ interface AlarmContextType {
   countdownText: string;
   snoozeCount: number;
   maxSnoozes: number;
+  alarmSyncIssue: AlarmSyncIssue;
   lastRoutineSyncStatus: AlarmRoutineSyncStatus;
   lastRoutineSyncError: string | null;
 }
@@ -156,6 +163,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   const [isRinging, setIsRinging] = useState(false);
   const [countdownText, setCountdownText] = useState('Alarm Off');
   const [snoozeCount, setSnoozeCount] = useState(0);
+  const [alarmSyncIssue, setAlarmSyncIssue] = useState<AlarmSyncIssue>(null);
   const [lastRoutineSyncStatus, setLastRoutineSyncStatus] =
     useState<AlarmRoutineSyncStatus>('idle');
   const [lastRoutineSyncError, setLastRoutineSyncError] = useState<string | null>(null);
@@ -253,7 +261,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     isRingingRef.current = true;
     setIsRinging(true);
     try {
-      await alarmAudio.startRinging(configRef.current.sound || 'sunrise-forest', 0);
+      await alarmAudio.startRinging(
+        configRef.current.sound || 'sunrise-forest',
+        configRef.current.gradualRampMinutes ?? 0
+      );
     } catch {
       // Audio playback fallback
     }
@@ -416,6 +427,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
+      const activeDays = config.days || [];
+      if (!activeDays.includes(new Date().getDay())) {
+        return;
+      }
       const [hourStr, minStr] = config.time.split(':');
       const target = new Date();
       target.setHours(parseInt(hourStr, 10), parseInt(minStr, 10), 0, 0);
@@ -497,7 +512,19 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       verified.token
     );
     if (!postSaveVerified || activeConfigOwnerRef.current !== ownerId) return;
-    await alarmScheduler.syncScheduledAlarms(updated, { ownerId, epoch: notifEpoch });
+    const syncResult = await alarmScheduler.syncScheduledAlarms(updated, {
+      ownerId,
+      epoch: notifEpoch,
+    });
+    if (syncResult.permissionDenied) {
+      setAlarmSyncIssue('permission_denied');
+    } else if (syncResult.exactAlarmDenied) {
+      setAlarmSyncIssue('exact_alarm_denied');
+    } else if (syncResult.error) {
+      setAlarmSyncIssue('schedule_failed');
+    } else {
+      setAlarmSyncIssue(null);
+    }
   }, [verifyActiveOwnerSession]);
 
   const toggleAlarm = useCallback(async (enabled: boolean) => {
@@ -707,7 +734,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
-    const snoozeDuration = minutes || currentConfig.snoozeMinutes || 5;
+    const snoozeDuration = minutes ?? currentConfig.snoozeMinutes ?? 5;
+    if (snoozeDuration <= 0) {
+      return false;
+    }
     snoozedUntilRef.current = Date.now() + snoozeDuration * 60 * 1000;
     await alarmScheduler.scheduleSnooze(snoozeDuration, currentConfig, {
       ownerId,
@@ -749,7 +779,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     isRingingRef.current = true;
     setIsRinging(true);
     try {
-      await alarmAudio.startRinging(configRef.current.sound, 0);
+      await alarmAudio.startRinging(
+        configRef.current.sound,
+        configRef.current.gradualRampMinutes ?? 0
+      );
     } catch {
       // Audio playback fallback
     }
@@ -771,6 +804,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         countdownText,
         snoozeCount,
         maxSnoozes: MAX_SNOOZES,
+        alarmSyncIssue,
         lastRoutineSyncStatus,
         lastRoutineSyncError,
       }}

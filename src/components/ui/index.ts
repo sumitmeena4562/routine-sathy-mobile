@@ -7,6 +7,7 @@ export * from './Card';
 export * from './GlassCard';
 export * from './TextField';
 export * from './Checkbox';
+export * from './ToggleSwitch';
 export * from './HabitCheckControl';
 export * from './ProgressBar';
 export * from './Badge';

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, StyleSheet, View, Pressable, Platform } from 'react-native';
+import React from 'react';
+import { StyleSheet, View, Pressable, Platform } from 'react-native';
 import { ScaledText as Text } from '@/components/ui/Text';
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/hooks/use-theme';
@@ -16,15 +17,6 @@ interface AlarmCardProps {
 export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) {
   const theme = useTheme();
   const { config, toggleAlarm, countdownText } = useAlarmContext();
-  const [thumbAnim] = useState(() => new Animated.Value(config.enabled ? 1 : 0));
-
-  useEffect(() => {
-    Animated.timing(thumbAnim, {
-      toValue: config.enabled ? 1 : 0,
-      duration: 180,
-      useNativeDriver: true,
-    }).start();
-  }, [config.enabled, thumbAnim]);
 
   const handleToggle = (val: boolean) => {
     if (Platform.OS !== 'web') {
@@ -149,37 +141,11 @@ export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) 
 
       {/* Right toggle */}
       <View style={styles.rightControls}>
-        <Pressable
-          onPress={() => handleToggle(!config.enabled)}
-          hitSlop={8}
-          accessibilityRole="switch"
+        <ToggleSwitch
+          value={config.enabled}
+          onValueChange={handleToggle}
           accessibilityLabel="Toggle alarm"
-          accessibilityState={{ checked: config.enabled }}
-          style={[
-            styles.customSwitchTrack,
-            {
-              backgroundColor: config.enabled
-                ? theme.colors.success
-                : theme.colors.border,
-            },
-          ]}
-        >
-          <Animated.View
-            style={[
-              styles.customSwitchThumb,
-              {
-                transform: [
-                  {
-                    translateX: thumbAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0, 22],
-                    }),
-                  },
-                ],
-              },
-            ]}
-          />
-        </Pressable>
+        />
       </View>
     </View>
   );
@@ -265,23 +231,5 @@ const styles = StyleSheet.create({
   rightControls: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  customSwitchTrack: {
-    width: 52,
-    height: 30,
-    borderRadius: 15,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  customSwitchThumb: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: PrimitiveTokens.color.neutral[0],
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.18,
-    shadowRadius: 2,
-    elevation: 2,
   },
 });

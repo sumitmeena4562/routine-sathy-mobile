@@ -44,6 +44,16 @@ export function getLegacyNotifCleanupKey(): string {
   return LEGACY_NOTIF_CLEANUP_KEY;
 }
 
+function getIosAlarmSound(sound?: CircadianAlarmConfig['sound']): string | true {
+  const soundFileMap: Record<string, string> = {
+    'sunrise-forest': 'sunrise_forest.wav',
+    'ocean-waves': 'ocean_waves.wav',
+    'zen-bowl': 'zen_bowl.wav',
+    'energetic-dawn': 'energetic_dawn.wav',
+  };
+  return (sound && soundFileMap[sound]) || true;
+}
+
 function getValidOwnerIdFromData(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const raw = (data as Record<string, unknown>).ownerId;
@@ -635,13 +645,7 @@ class AlarmSchedulerService {
           const [hStr, mStr] = (config.time || '06:00').split(':');
           const targetHour = Math.max(0, Math.min(23, parseInt(hStr, 10) || 6));
           const targetMinute = Math.max(0, Math.min(59, parseInt(mStr, 10) || 0));
-          const soundFileMap: Record<string, string> = {
-            'sunrise-forest': 'sunrise_forest.wav',
-            'ocean-waves': 'ocean_waves.wav',
-            'zen-bowl': 'zen_bowl.wav',
-            'energetic-dawn': 'energetic_dawn.wav',
-          };
-          const iosSound = soundFileMap[config.sound] || true;
+          const iosSound = getIosAlarmSound(config.sound);
 
           const activeDays = Array.isArray(config.days) && config.days.length > 0 ? config.days : [];
           for (const day of activeDays) {
@@ -651,7 +655,7 @@ class AlarmSchedulerService {
                   title: '🌅 Morning Anchor Alarm',
                   body:
                     config.mission === 'water'
-                      ? 'Good morning! Drink 1 glass of water to silence the alarm & log 250ml.'
+                      ? 'Good morning! Drink 1 glass of water to start your day.'
                       : 'Good morning! Time to anchor your circadian rhythm.',
                   sound: Platform.OS === 'ios' ? iosSound : true,
                   interruptionLevel: 'timeSensitive',
@@ -780,13 +784,14 @@ class AlarmSchedulerService {
           content: {
             title: '⏰ Alarm Snooze',
             body: `Your ${minutes}-minute circadian snooze is up! Time to get moving.`,
-            sound: true,
+            sound: Platform.OS === 'ios' ? getIosAlarmSound(config.sound) : true,
             priority: notif.AndroidNotificationPriority?.MAX,
             data: {
               type: ALARM_NOTIFICATION_TAG,
               ownerId,
               sound: config.sound,
               mission: config.mission,
+              isSnooze: true,
             },
           },
           trigger: {

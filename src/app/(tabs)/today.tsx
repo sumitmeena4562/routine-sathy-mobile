@@ -351,11 +351,11 @@ export default function TodayScreen() {
                               ? PrimitiveTokens.color.amber[400]
                               : PrimitiveTokens.color.amber[500],
                           },
-                          pressed && { opacity: 0.8 },
+                          pressed && { opacity: 0.85 },
                         ]}>
                         <Ionicons
                           name="sunny"
-                          size={13}
+                          size={15}
                           color={PrimitiveTokens.color.neutral[950]}
                         />
                         <Text
@@ -376,14 +376,14 @@ export default function TodayScreen() {
                           styles.wakeCustomBtn,
                           {
                             backgroundColor: theme.colors.surfaceAlt,
-                            borderColor: theme.colors.borderSubtle,
+                            borderColor: theme.colors.border,
                           },
                           pressed && { opacity: 0.75 },
                         ]}>
                         <Ionicons
                           name="time-outline"
-                          size={14}
-                          color={theme.colors.textSecondary}
+                          size={17}
+                          color={theme.colors.text}
                         />
                       </Pressable>
                     </View>
@@ -735,25 +735,27 @@ const styles = StyleSheet.create({
   wakeActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: PrimitiveTokens.space['1_5'],
+    gap: PrimitiveTokens.space[2],
+    flexShrink: 0,
   },
   wakeAwakeBtn: {
+    height: 34,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: PrimitiveTokens.space['2_5'],
-    paddingVertical: PrimitiveTokens.space['1_5'],
+    justifyContent: 'center',
+    paddingHorizontal: PrimitiveTokens.space[3],
     borderRadius: PrimitiveTokens.radius.full,
-    gap: 4,
+    gap: 5,
   },
   wakeAwakeBtnText: {
-    fontSize: TypographyScale.captionSm.fontSize,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '800',
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    includeFontPadding: false,
   },
   wakeCustomBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: PrimitiveTokens.radius.full,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

@@ -171,7 +171,7 @@ function AlarmSetupContent({
   const kbControlHeight = isSmallPhone ? 52 : 60;
   const dayCircleSize = isSmallPhone ? 34 : isTablet ? 46 : 40;
 
-  const { config, updateConfig, alarmSyncIssue } = useAlarmContext();
+  const { config, updateConfig, alarmSyncIssue, triggerTestAlarm } = useAlarmContext();
 
   const [enabled, setEnabled] = useState<boolean>(config.enabled);
   const [totalMinutes, setTotalMinutes] = useState<number>(() =>
@@ -868,6 +868,24 @@ function AlarmSetupContent({
               </>
             )}
           </Card>
+
+          {/* 4. PREVIEW RINGING SCREEN */}
+          <View style={{ alignItems: 'center', marginTop: PrimitiveTokens.space[4] }}>
+            <Button
+              title="Preview Ringing Screen"
+              onPress={async () => {
+                await alarmAudio.stop();
+                onClose();
+                await triggerTestAlarm();
+              }}
+              variant="outline"
+              size="sm"
+              pill
+              haptic={false}
+              icon={<Ionicons name="play-outline" size={14} color={theme.colors.text} />}
+              accessibilityLabel="Preview alarm ringing screen"
+            />
+          </View>
         </ScrollView>
 
         {/* Floating Bottom Action */}

@@ -20,11 +20,14 @@ import {
   AmbientAtmosphere,
   Badge,
   CircadianCelebrationBurst,
+  EmptyState,
+  ErrorState,
   HabitCheckControl,
   IconButton,
   LoadingState,
   Toast,
 } from '@/components/ui';
+import { TodayHeader } from '@/features/today/components/TodayHeader';
 import { useTheme } from '@/hooks/use-theme';
 import {
   PrimitiveTokens,
@@ -89,6 +92,9 @@ export default function TodayScreen() {
     handleResetWakeUp,
     handleToggleHabit,
   } = useTodayRoutine();
+
+  const [hasError, setHasError] = useState(false);
+  const isEmpty = !loading && !routine && !hasError;
 
   const [showCelebration, setShowCelebration] = useState(false);
   const [showAlarmModal, setShowAlarmModal] = useState(false);
@@ -171,61 +177,16 @@ export default function TodayScreen() {
         targetWakeUp={goals?.targetWakeUp || '06:00'}
       />
 
-      {/* Screen Header */}
-      <View
-        style={[
-          styles.headerBar,
-          {
-            backgroundColor: theme.colors.background,
-            paddingTop: insets.top + (Platform.OS === 'android' ? 12 : 8),
-            paddingLeft: insets.left + horizontalPadding,
-            paddingRight: insets.right + horizontalPadding,
-          },
-        ]}>
-        <View style={[styles.headerBarInner, { maxWidth: containerMaxWidth }]}>
-          <View style={styles.headerTitleCol}>
-            <Text
-              style={[
-                styles.dateSub,
-                {
-                  color: theme.isDark
-                    ? theme.colors.success
-                    : PrimitiveTokens.color.forest[600],
-                },
-              ]}>
-              {formattedDate.toUpperCase()}
-            </Text>
-            <Text
-              style={[
-                styles.title,
-                {
-                  color: theme.colors.text,
-                  fontSize: isTablet ? 28 : isSmallPhone ? 22 : 24,
-                  lineHeight: isTablet ? 34 : isSmallPhone ? 28 : 30,
-                },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit>
-              {greeting}, {firstName}
-            </Text>
-          </View>
-
-          <IconButton
-            onPress={() => router.push('/(tabs)/profile')}
-            variant="outline"
-            size="md"
-            shape="circle"
-            accessibilityLabel="Settings"
-            style={{
-              width: 44,
-              height: 44,
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            }}
-            icon={<Ionicons name="settings-outline" size={20} color={theme.colors.text} />}
-          />
-        </View>
-      </View>
+      <TodayHeader
+        formattedDate={formattedDate}
+        greeting={greeting}
+        firstName={firstName}
+        isTablet={isTablet}
+        isSmallPhone={isSmallPhone}
+        horizontalPadding={horizontalPadding}
+        insets={insets}
+        onProfilePress={() => router.push('/(tabs)/profile')}
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -247,6 +208,25 @@ export default function TodayScreen() {
         ]}>
         {loading ? (
           <LoadingState message="Aligning today's rhythm..." />
+        ) : hasError ? (
+          <ErrorState
+            title="Unable to load today"
+            message="Could not fetch your routine data. Please check your connection and try again."
+            onRetry={() => {
+              setHasError(false);
+              void onRefresh();
+            }}
+            retryTitle="Try Again"
+          />
+        ) : isEmpty ? (
+          <EmptyState
+            title="No routine data yet"
+            description="Start by logging your wake-up time, water intake, and study hours."
+            actionTitle="Set Up Routine"
+            onAction={() => {
+              // Navigation handled by parent via handleLogWakeUp or similar
+            }}
+          />
         ) : (
           <View style={styles.dashboard}>
             {/* 1. Today's 100 Score Hero Card */}

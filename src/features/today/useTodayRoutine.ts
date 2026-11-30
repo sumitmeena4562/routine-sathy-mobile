@@ -312,6 +312,7 @@ export function useTodayRoutine() {
         setActiveDate(currentDate);
         if (!syncTimerRef.current && !activeSyncOpRef.current) {
           pendingRoutineRef.current = null;
+          setRoutine(null);
         }
         void fetchData();
       }
@@ -560,20 +561,26 @@ export function useTodayRoutine() {
       debounceMs: number = 350
     ) => {
       const currentUserId = user?._id;
+      const todayDate = getTodayDateString();
+      const pendingCandidate =
+        pendingRoutineRef.current && pendingRoutineRef.current.date === todayDate
+          ? pendingRoutineRef.current
+          : null;
+      const routineCandidate =
+        routine && routine.date === todayDate ? { ...routine } : null;
+
       const base: RoutineData =
-        pendingRoutineRef.current ||
-        (routine
-          ? { ...routine }
-          : {
-              _id: '',
-              user: currentUserId ?? '',
-              date: getTodayDateString(),
-              wakeUpTime: undefined,
-              waterIntake: 0,
-              studyHours: 0,
-              activities: displayActivities,
-              score: 0,
-            });
+        pendingCandidate ||
+        routineCandidate || {
+          _id: '',
+          user: currentUserId ?? '',
+          date: todayDate,
+          wakeUpTime: undefined,
+          waterIntake: 0,
+          studyHours: 0,
+          activities: displayActivities,
+          score: 0,
+        };
 
       const { next, toastMsg } = mutate({ ...base });
       next.user = currentUserId ?? '';

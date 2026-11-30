@@ -26,60 +26,7 @@ export { PrimitiveTokens, LayoutTokens, ComponentTokens };
  */
 
 // ----------------------------------------------------------------------------
-// 1. Primitive Palette
-// ----------------------------------------------------------------------------
-export const Palette = {
-  // Midnight Navy & Slate Neutrals
-  slate950: '#090D16',
-  slate900: '#0F172A', // Deep midnight navy
-  slate850: '#141D30',
-  slate800: '#1E293B',
-  slate700: '#334155',
-  slate600: '#475569',
-  slate500: '#64748B', // Clean secondary text
-  slate400: '#94A3B8', // Muted text
-  slate300: '#CBD5E1', // Inactive dots / light borders
-  slate200: '#E2E8F0', // Card borders
-  slate100: '#F1F5F9', // Subtle surface elements
-  slate50: '#F8FAFC',  // Light element background
-
-  // Warm Sunrise / Amber Lifestyle Accents
-  amber50: '#FFFBEB',
-  amber100: '#FEF3C7',
-  amber400: '#FBBF24',
-  amber500: '#F59E0B',
-  orange50: '#FFF7ED',
-  orange100: '#FFEDD5',
-  orange200: '#FED7AA',
-  orange400: '#FB923C',
-  orange500: '#F97316', // Primary Warm Sunrise Accent
-
-  // Emerald / Mint Habit Success
-  emerald50: '#ECFDF5',
-  emerald100: '#D1FAE5',
-  emerald400: '#10B981',
-  emerald500: '#059669',
-  emerald600: '#047857',
-
-  // Sky Blue Auxiliary Accent
-  sky100: '#E0F2FE',
-  sky200: '#BAE6FD',
-  sky400: '#38BDF8',
-  sky500: '#0EA5E9',
-
-  // Rose Error
-  rose400: '#F87171',
-  rose500: '#EF4444',
-  rose600: '#DC2626',
-
-  // Pure
-  white: '#FFFFFF',
-  black: '#000000',
-  transparent: 'transparent',
-} as const;
-
-// ----------------------------------------------------------------------------
-// 2. Semantic Theme Colors (Light & Dark)
+// 1. Semantic Theme Colors (Light & Dark)
 // ----------------------------------------------------------------------------
 export const Colors = {
   light: {

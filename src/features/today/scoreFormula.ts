@@ -1,13 +1,10 @@
-import { DayStreakItem } from '@/components/ui/StreakPath';
 import { cleanHabitName } from '@/constants/habits';
 import {
   HabitItem,
   RoutineActivity,
   RoutineData,
-  TrendDay,
   UserGoals,
 } from '@/types/routine';
-import { formatLocalDate } from '@/utils/dateTime';
 
 /**
  * Distributes fractional score points into integers using the Largest Remainder Method
@@ -121,41 +118,6 @@ export function calcScoreBreakdown(
     targetWater,
     targetStudy,
   };
-}
-
-export function generateWeekDays(last7DaysScores?: TrendDay[], todayScore: number = 0): DayStreakItem[] {
-  const daysOfWeek = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  const today = new Date();
-  const currentDayIndex = (today.getDay() + 6) % 7; // Monday = 0, Sunday = 6
-
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - currentDayIndex);
-
-  const scoresByDate = new Map<string, number>();
-  if (last7DaysScores) {
-    for (const item of last7DaysScores) {
-      scoresByDate.set(item.date, item.score);
-    }
-  }
-
-  return daysOfWeek.map((dayLabel, index) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + index);
-    const dateStr = formatLocalDate(d);
-    const isToday = index === currentDayIndex;
-
-    const recordedScore = isToday
-      ? todayScore
-      : scoresByDate.get(dateStr) ?? 0;
-
-    return {
-      day: dayLabel,
-      date: dateStr,
-      isToday,
-      score: recordedScore,
-      isDone: recordedScore >= 60,
-    };
-  });
 }
 
 /**

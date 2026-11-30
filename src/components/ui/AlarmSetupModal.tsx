@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/hooks/use-theme';
@@ -27,7 +28,6 @@ import { Card } from './Card';
 import { IconButton } from './IconButton';
 import { ScaledText as Text } from './Text';
 import { ToggleSwitch } from './ToggleSwitch';
-import { triggerHaptic } from '@/utils/haptics';
 import { AlarmMissionType, AlarmSoundId } from '@/types/alarm';
 import {
   formatAlarmTime12hr,
@@ -140,10 +140,7 @@ function SegmentedControl<T extends string | number>({
         return (
           <Pressable
             key={String(opt.value)}
-            onPress={() => {
-              triggerHaptic('selection');
-              onSelect(opt.value);
-            }}
+            onPress={() => onSelect(opt.value)}
             style={[
               compact ? styles.segBtnCompact : styles.segBtn,
               active && {
@@ -171,7 +168,6 @@ interface WheelColumnProps {
   items: string[];
   selectedIndex: number;
   onSelectIndex: (index: number) => void;
-  onInteractionChange: (interacting: boolean) => void;
   width: number;
   isPeriod?: boolean;
   circular?: boolean;
@@ -184,7 +180,6 @@ const WheelColumn = memo(function WheelColumn({
   items,
   selectedIndex,
   onSelectIndex,
-  onInteractionChange,
   width,
   isPeriod = false,
   circular = false,
@@ -195,20 +190,43 @@ const WheelColumn = memo(function WheelColumn({
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const isDraggingRef = useRef(false);
   const baseCount = items.length;
+  // Render 1 extra wrap item on each end instead of 3x cloning to keep node count low & scrolling fast
   const renderedItems = useMemo(
-    () => (circular ? [...items, ...items, ...items] : items),
-    [circular, items]
+    () => (circular && baseCount > 1 ? [items[baseCount - 1], ...items, items[0]] : items),
+    [circular, baseCount, items]
   );
-  const middleOffset = circular ? baseCount : 0;
+  const leadOffset = circular && baseCount > 1 ? 1 : 0;
+  const lastHapticIdxRef = useRef<number>(leadOffset + selectedIndex);
 
   useEffect(() => {
     if (!isDraggingRef.current) {
+      lastHapticIdxRef.current = leadOffset + selectedIndex;
       scrollRef.current?.scrollTo({
-        y: (middleOffset + selectedIndex) * ITEM_HEIGHT,
+        y: (leadOffset + selectedIndex) * ITEM_HEIGHT,
         animated: false,
       });
     }
-  }, [selectedIndex, middleOffset]);
+  }, [selectedIndex, leadOffset]);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!isDraggingRef.current) return;
+      const rawIdx = Math.max(
+        0,
+        Math.min(
+          renderedItems.length - 1,
+          Math.round(e.nativeEvent.contentOffset.y / ITEM_HEIGHT)
+        )
+      );
+      if (rawIdx !== lastHapticIdxRef.current) {
+        lastHapticIdxRef.current = rawIdx;
+        if (Platform.OS !== 'web') {
+          Haptics.selectionAsync().catch(() => {});
+        }
+      }
+    },
+    [renderedItems.length]
+  );
 
   const commitOffset = useCallback(
     (offsetY: number) => {
@@ -216,28 +234,39 @@ const WheelColumn = memo(function WheelColumn({
         0,
         Math.min(renderedItems.length - 1, Math.round(offsetY / ITEM_HEIGHT))
       );
-      const logicalIdx = circular ? rawIdx % baseCount : rawIdx;
-      if (circular && (rawIdx < baseCount || rawIdx >= baseCount * 2)) {
-        scrollRef.current?.scrollTo({
-          y: (baseCount + logicalIdx) * ITEM_HEIGHT,
-          animated: false,
-        });
+      let logicalIdx = rawIdx;
+      if (circular && baseCount > 1) {
+        if (rawIdx === 0) {
+          logicalIdx = baseCount - 1;
+          lastHapticIdxRef.current = leadOffset + logicalIdx;
+          scrollRef.current?.scrollTo({
+            y: (leadOffset + logicalIdx) * ITEM_HEIGHT,
+            animated: false,
+          });
+        } else if (rawIdx === renderedItems.length - 1) {
+          logicalIdx = 0;
+          lastHapticIdxRef.current = leadOffset;
+          scrollRef.current?.scrollTo({
+            y: leadOffset * ITEM_HEIGHT,
+            animated: false,
+          });
+        } else {
+          logicalIdx = rawIdx - 1;
+        }
       }
       if (logicalIdx !== selectedIndex) {
-        triggerHaptic('selection');
         onSelectIndex(logicalIdx);
       }
     },
-    [renderedItems.length, circular, baseCount, selectedIndex, onSelectIndex]
+    [renderedItems.length, circular, baseCount, leadOffset, selectedIndex, onSelectIndex]
   );
 
   const handleMomentumEnd = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       isDraggingRef.current = false;
-      onInteractionChange(false);
       commitOffset(e.nativeEvent.contentOffset.y);
     },
-    [commitOffset, onInteractionChange]
+    [commitOffset]
   );
 
   const handleScrollEndDrag = useCallback(
@@ -245,11 +274,10 @@ const WheelColumn = memo(function WheelColumn({
       const vy = e.nativeEvent.velocity?.y ?? 0;
       if (Math.abs(vy) < 0.05) {
         isDraggingRef.current = false;
-        onInteractionChange(false);
         commitOffset(e.nativeEvent.contentOffset.y);
       }
     },
-    [commitOffset, onInteractionChange]
+    [commitOffset]
   );
 
   return (
@@ -260,24 +288,26 @@ const WheelColumn = memo(function WheelColumn({
       snapToInterval={ITEM_HEIGHT}
       decelerationRate="fast"
       nestedScrollEnabled
+      removeClippedSubviews={Platform.OS === 'android'}
+      scrollEventThrottle={16}
+      onScroll={handleScroll}
       accessibilityLabel={accessibilityLabel}
-      onTouchStart={() => onInteractionChange(true)}
-      onTouchEnd={() => {
-        if (!isDraggingRef.current) onInteractionChange(false);
-      }}
-      onTouchCancel={() => {
-        if (!isDraggingRef.current) onInteractionChange(false);
-      }}
       onScrollBeginDrag={() => {
         isDraggingRef.current = true;
-        onInteractionChange(true);
       }}
       onScrollEndDrag={handleScrollEndDrag}
       onMomentumScrollEnd={handleMomentumEnd}
       contentContainerStyle={styles.wheelContent}>
       <View style={styles.wheelSpacer} />
       {renderedItems.map((item, rawIdx) => {
-        const logicalIdx = circular ? rawIdx % baseCount : rawIdx;
+        const logicalIdx =
+          circular && baseCount > 1
+            ? rawIdx === 0
+              ? baseCount - 1
+              : rawIdx === renderedItems.length - 1
+                ? 0
+                : rawIdx - 1
+            : rawIdx;
         const isSelected = logicalIdx === selectedIndex;
         return (
           <Pressable
@@ -285,7 +315,9 @@ const WheelColumn = memo(function WheelColumn({
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
             onPress={() => {
-              triggerHaptic('selection');
+              if (Platform.OS !== 'web' && !isSelected) {
+                Haptics.selectionAsync().catch(() => {});
+              }
               scrollRef.current?.scrollTo({ y: rawIdx * ITEM_HEIGHT, animated: true });
               onSelectIndex(logicalIdx);
             }}
@@ -339,7 +371,6 @@ function AlarmSetupContent({
 
   const [editingTime, setEditingTime] = useState(false);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
-  const [outerScrollEnabled, setOuterScrollEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const hour12 = Math.floor(totalMinutes / 60) % 12 || 12;
@@ -372,10 +403,6 @@ function AlarmSetupContent({
     [hour12, periodVal, setTimeParts]
   );
 
-  const handleWheelInteraction = useCallback((interacting: boolean) => {
-    setOuterScrollEnabled(!interacting);
-  }, []);
-
   const repeatPreset = useMemo(() => {
     const key = [...selectedDays].sort((a, b) => a - b).join(',');
     if (key === '0,1,2,3,4,5,6') return 'every';
@@ -398,7 +425,6 @@ function AlarmSetupContent({
   }, []);
 
   const handleToggleDay = useCallback((dayId: number) => {
-    triggerHaptic('light');
     setSelectedDays((prev) => {
       if (prev.includes(dayId)) {
         if (prev.length === 1) return prev;
@@ -436,7 +462,6 @@ function AlarmSetupContent({
   const isPastGoal = enabled && totalMinutes - targetMinutes > 15;
 
   const handleSelectSound = useCallback(async (soundId: AlarmSoundId) => {
-    triggerHaptic('selection');
     setSelectedSound(soundId);
     await alarmAudio.playPreview(soundId);
   }, []);
@@ -445,7 +470,6 @@ function AlarmSetupContent({
     if (saving) return;
     setSaving(true);
     await alarmAudio.stop();
-    triggerHaptic('success');
     try {
       await updateConfig({
         enabled,
@@ -519,6 +543,7 @@ function AlarmSetupContent({
             variant="outline"
             size="md"
             shape="circle"
+            haptic={false}
             accessibilityLabel="Close alarm settings"
             style={{
               width: 44,
@@ -541,7 +566,6 @@ function AlarmSetupContent({
         </HStack>
 
         <ScrollView
-          scrollEnabled={outerScrollEnabled}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
@@ -574,6 +598,7 @@ function AlarmSetupContent({
                 variant="secondary"
                 size="sm"
                 pill
+                haptic={false}
                 style={{ height: 28, paddingHorizontal: 14 }}
                 textStyle={{ fontSize: 12 }}
               />
@@ -600,6 +625,7 @@ function AlarmSetupContent({
                 variant="outline"
                 size="sm"
                 pill
+                haptic={false}
                 icon={
                   <Ionicons
                     name={editingTime ? 'options-outline' : 'keypad-outline'}
@@ -632,7 +658,6 @@ function AlarmSetupContent({
                     onSelectIndex={(idx) =>
                       setTimeParts(idx + 1, minuteVal, periodVal as 'AM' | 'PM')
                     }
-                    onInteractionChange={handleWheelInteraction}
                     width={isSmallPhone ? 68 : 78}
                     circular
                     mutedColor={mutedText}
@@ -646,7 +671,6 @@ function AlarmSetupContent({
                     onSelectIndex={(idx) =>
                       setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')
                     }
-                    onInteractionChange={handleWheelInteraction}
                     width={isSmallPhone ? 68 : 78}
                     circular
                     mutedColor={mutedText}
@@ -659,7 +683,6 @@ function AlarmSetupContent({
                     onSelectIndex={(idx) =>
                       setTimeParts(hour12, minuteVal, idx === 1 ? 'PM' : 'AM')
                     }
-                    onInteractionChange={handleWheelInteraction}
                     width={isSmallPhone ? 60 : 68}
                     isPeriod
                     mutedColor={mutedText}
@@ -719,6 +742,7 @@ function AlarmSetupContent({
                     }}
                     variant="secondary"
                     size="md"
+                    haptic={false}
                     style={{
                       height: 60,
                       paddingHorizontal: 16,
@@ -735,6 +759,7 @@ function AlarmSetupContent({
                     }}
                     variant="primary"
                     size="md"
+                    haptic={false}
                     style={{
                       height: 60,
                       paddingHorizontal: 16,
@@ -778,6 +803,7 @@ function AlarmSetupContent({
                     variant="secondary"
                     size="sm"
                     pill
+                    haptic={false}
                     style={{ height: 34, paddingHorizontal: 14 }}
                     textStyle={{ fontSize: 13 }}
                   />
@@ -858,10 +884,7 @@ function AlarmSetupContent({
             shadow="none"
             style={styles.optionsCard}>
             <Pressable
-              onPress={() => {
-                triggerHaptic('selection');
-                setShowMoreOptions((v) => !v);
-              }}
+              onPress={() => setShowMoreOptions((v) => !v)}
               style={styles.optionRow}>
               <View style={[styles.iconBox, { backgroundColor: cardAltBg }]}>
                 <Ionicons name="settings-outline" size={18} color={mutedText} />
@@ -1014,14 +1037,13 @@ function AlarmSetupContent({
           </Card>
         </ScrollView>
 
-        {/* Bottom Action */}
+        {/* Floating Bottom Action */}
         <View
+          pointerEvents="box-none"
           style={[
             styles.bottomBar,
             {
-              backgroundColor: bgColor,
-              borderTopColor: lineColor,
-              paddingBottom: Math.max(insets.bottom, PrimitiveTokens.space[3]),
+              bottom: Math.max(insets.bottom, PrimitiveTokens.space[3]) + 6,
             },
           ]}>
           <Button
@@ -1030,8 +1052,10 @@ function AlarmSetupContent({
             loading={saving}
             disabled={saving}
             variant={enabled ? 'primary' : 'secondary'}
-            size="lg"
-            fullWidth
+            size="md"
+            pill
+            haptic={false}
+            style={styles.saveAlarmBtn}
             accessibilityLabel={enabled ? 'Save alarm' : 'Turn off alarm'}
           />
         </View>
@@ -1388,9 +1412,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: 0,
-    paddingHorizontal: PrimitiveTokens.space[4],
-    paddingTop: PrimitiveTokens.space[3],
-    borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+  },
+  saveAlarmBtn: {
+    width: '62%',
+    minWidth: 190,
+    maxWidth: 240,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    elevation: 8,
   },
 });

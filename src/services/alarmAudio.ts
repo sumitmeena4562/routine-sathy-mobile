@@ -122,10 +122,6 @@ class AlarmAudioService {
         }
       }
 
-      if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      }
-
       if (this.previewTimer) {
         clearTimeout(this.previewTimer);
         this.previewTimer = null;

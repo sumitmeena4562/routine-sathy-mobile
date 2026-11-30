@@ -1,9 +1,8 @@
 import React from 'react';
-import { StyleSheet, View, Pressable, Platform } from 'react-native';
+import { StyleSheet, View, Pressable } from 'react-native';
 import { ScaledText as Text } from '@/components/ui/Text';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/hooks/use-theme';
 import { useAlarmContext } from '@/context/AlarmContext';
 import { PrimitiveTokens, TypographyScale } from '@/theme/tokens.generated';
@@ -19,16 +18,10 @@ export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) 
   const { config, toggleAlarm, countdownText } = useAlarmContext();
 
   const handleToggle = (val: boolean) => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
     toggleAlarm(val);
   };
 
   const handleCardPress = () => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
     onOpenSettings();
   };
 

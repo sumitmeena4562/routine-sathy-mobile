@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet } from 'react-native';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
-import { triggerHaptic } from '@/utils/haptics';
 
 export interface ToggleSwitchProps {
   value: boolean;
@@ -33,7 +32,6 @@ export function ToggleSwitch({
 
   const handlePress = () => {
     if (disabled) return;
-    triggerHaptic('selection');
     onValueChange(!value);
   };
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,11 +15,6 @@ interface HeroScoreCardProps {
   isScorePerfect: boolean;
   onReplayCelebration: () => void;
 }
-
-const RING_SIZE = 128;
-const STROKE_WIDTH = 11;
-const RADIUS = (RING_SIZE - STROKE_WIDTH) / 2;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 function getHeroMessage(score: number, wakeMissed: boolean): { title: string; subtitle: string } {
   if (score >= 100) {
@@ -63,8 +58,19 @@ export const HeroScoreCard: React.FC<HeroScoreCardProps> = ({
   onReplayCelebration,
 }) => {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isSmallPhone = width < 370;
+  const isTablet = width >= 768;
+
+  const ringSize = isTablet ? 136 : isSmallPhone ? 104 : 124;
+  const strokeWidth = isTablet ? 11 : isSmallPhone ? 9 : 10;
+  const radius = (ringSize - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const scoreFontSize = isTablet ? 40 : isSmallPhone ? 30 : 36;
+  const scoreLineHeight = isTablet ? 44 : isSmallPhone ? 34 : 40;
+
   const progress = Math.min(Math.max(score / 100, 0), 1);
-  const strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+  const strokeDashoffset = circumference * (1 - progress);
   const { title, subtitle } = getHeroMessage(score, wakeMissed);
 
   const gradientColors: [string, string] = theme.isDark
@@ -101,35 +107,51 @@ export const HeroScoreCard: React.FC<HeroScoreCardProps> = ({
         colors={gradientColors}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[styles.card, { borderColor }]}>
-        <View style={styles.topRow}>
+        style={[
+          styles.card,
+          {
+            borderColor,
+            padding: isTablet ? 20 : isSmallPhone ? 14 : 16,
+          },
+        ]}>
+        <View style={[styles.topRow, { gap: isSmallPhone ? 12 : 16 }]}>
           {/* SVG Progress Ring */}
-          <View style={styles.ringWrap}>
-            <Svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
+          <View style={[styles.ringWrap, { width: ringSize, height: ringSize }]}>
+            <Svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`}>
               <Circle
-                cx={RING_SIZE / 2}
-                cy={RING_SIZE / 2}
-                r={RADIUS}
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={radius}
                 fill="none"
                 stroke={trackStroke}
-                strokeWidth={STROKE_WIDTH}
+                strokeWidth={strokeWidth}
               />
               <Circle
-                cx={RING_SIZE / 2}
-                cy={RING_SIZE / 2}
-                r={RADIUS}
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={radius}
                 fill="none"
                 stroke={activeStroke}
-                strokeWidth={STROKE_WIDTH}
+                strokeWidth={strokeWidth}
                 strokeLinecap="round"
-                strokeDasharray={CIRCUMFERENCE}
+                strokeDasharray={circumference}
                 strokeDashoffset={strokeDashoffset}
                 rotation="-90"
-                origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+                origin={`${ringSize / 2}, ${ringSize / 2}`}
               />
             </Svg>
             <View style={styles.ringCenter}>
-              <Text style={[styles.scoreNum, { color: theme.colors.text }]}>{score}</Text>
+              <Text
+                style={[
+                  styles.scoreNum,
+                  {
+                    color: theme.colors.text,
+                    fontSize: scoreFontSize,
+                    lineHeight: scoreLineHeight,
+                  },
+                ]}>
+                {score}
+              </Text>
               <Text style={[styles.scoreDenom, { color: theme.colors.textSecondary }]}>/ 100</Text>
             </View>
           </View>
@@ -142,29 +164,53 @@ export const HeroScoreCard: React.FC<HeroScoreCardProps> = ({
         </View>
 
         {/* Breakdown Chips */}
-        <View style={styles.chipsRow}>
+        <View style={[styles.chipsRow, { gap: isSmallPhone ? 6 : 8 }]}>
           <View style={[styles.chip, { backgroundColor: chipBg }]}>
             <View style={styles.chipLabelRow}>
               <Ionicons name="sunny" size={12} color={PrimitiveTokens.color.amber[400]} />
-              <Text style={[styles.chipLabel, { color: theme.colors.textSecondary }]}>Wake</Text>
+              <Text style={[styles.chipLabel, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+                Wake
+              </Text>
             </View>
-            <Text style={[styles.chipVal, { color: theme.colors.text }]}>{wakePts}/30</Text>
+            <Text
+              style={[styles.chipVal, { color: theme.colors.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}>
+              {wakePts}/30
+            </Text>
           </View>
 
           <View style={[styles.chip, { backgroundColor: chipBg }]}>
             <View style={styles.chipLabelRow}>
               <Ionicons name="water" size={12} color={PrimitiveTokens.color.sky[400]} />
-              <Text style={[styles.chipLabel, { color: theme.colors.textSecondary }]}>Water</Text>
+              <Text style={[styles.chipLabel, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+                Water
+              </Text>
             </View>
-            <Text style={[styles.chipVal, { color: theme.colors.text }]}>{waterPts}/30</Text>
+            <Text
+              style={[styles.chipVal, { color: theme.colors.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}>
+              {waterPts}/30
+            </Text>
           </View>
 
           <View style={[styles.chip, { backgroundColor: chipBg }]}>
             <View style={styles.chipLabelRow}>
               <Ionicons name="book" size={12} color={activeStroke} />
-              <Text style={[styles.chipLabel, { color: theme.colors.textSecondary }]}>Study</Text>
+              <Text style={[styles.chipLabel, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+                Study
+              </Text>
             </View>
-            <Text style={[styles.chipVal, { color: theme.colors.text }]}>{studyPts}/40</Text>
+            <Text
+              style={[styles.chipVal, { color: theme.colors.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}>
+              {studyPts}/40
+            </Text>
           </View>
         </View>
       </LinearGradient>
@@ -176,16 +222,12 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: 20,
     borderWidth: 1,
-    padding: 16,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
   },
   ringWrap: {
-    width: RING_SIZE,
-    height: RING_SIZE,
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
@@ -197,15 +239,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scoreNum: {
-    fontSize: 38,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
     fontWeight: '800',
-    lineHeight: 40,
     letterSpacing: -0.8,
+    includeFontPadding: false,
   },
   scoreDenom: {
     fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.semibold,
     fontWeight: '600',
+    lineHeight: 16,
     marginTop: 1,
+    includeFontPadding: false,
   },
   msgCol: {
     flex: 1,
@@ -213,21 +258,24 @@ const styles = StyleSheet.create({
   },
   msgTitle: {
     fontSize: 15,
+    fontFamily: PrimitiveTokens.font.family.bold,
     fontWeight: '700',
     lineHeight: 21,
   },
   msgSub: {
     fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    fontWeight: '500',
     lineHeight: 18,
-    marginTop: 5,
+    marginTop: 4,
   },
   chipsRow: {
     flexDirection: 'row',
-    gap: 8,
     marginTop: 14,
   },
   chip: {
     flex: 1,
+    minWidth: 0,
     borderRadius: 12,
     paddingVertical: 8,
     paddingHorizontal: 6,
@@ -240,11 +288,15 @@ const styles = StyleSheet.create({
   },
   chipLabel: {
     fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.semibold,
     fontWeight: '600',
+    lineHeight: 16,
   },
   chipVal: {
     fontSize: 14,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
     fontWeight: '800',
+    lineHeight: 18,
     marginTop: 2,
   },
 });

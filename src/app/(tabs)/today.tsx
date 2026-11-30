@@ -62,10 +62,12 @@ export default function TodayScreen() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
+  const isSmallPhone = windowWidth < 360;
   const isCompact = windowHeight < 720 || windowWidth < 380;
   const isTablet = windowWidth >= 768;
-  const containerMaxWidth = isTablet ? 540 : 440;
-  const horizontalPadding = isTablet ? 32 : isCompact ? 16 : 20;
+  const isLargeTablet = windowWidth >= 1024;
+  const containerMaxWidth = isLargeTablet ? 640 : isTablet ? 560 : 460;
+  const horizontalPadding = isTablet ? 32 : isSmallPhone ? 12 : isCompact ? 16 : 20;
 
   const {
     user,
@@ -297,16 +299,19 @@ export default function TodayScreen() {
                       />
                     </View>
                     <View style={styles.anchorDetails}>
-                      <View style={styles.anchorTitleRow}>
-                        <Text style={[styles.anchorTitle, { color: theme.colors.text }]}>
-                          Wake-up
-                        </Text>
+                      <Text
+                        style={[styles.anchorTitle, { color: theme.colors.text }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}>
+                        Wake-up
                         {routine?.wakeUpTime ? (
                           <Text style={[styles.anchorValueText, { color: theme.colors.text }]}>
+                            {'  '}
                             {formatWakeTimeDisplay(routine.wakeUpTime)}
                           </Text>
                         ) : null}
-                      </View>
+                      </Text>
                       <Text style={[styles.anchorMeta, { color: theme.colors.textSecondary }]}>
                         Target {formatWakeTimeDisplay(breakdown.targetWakeUp)}
                       </Text>
@@ -615,17 +620,19 @@ const styles = StyleSheet.create({
     paddingRight: PrimitiveTokens.space[3],
   },
   dateSub: {
-    fontSize: TypographyScale.micro.fontSize,
-    fontFamily: TypographyScale.micro.fontFamily,
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
     fontWeight: '700',
+    lineHeight: 16,
     letterSpacing: 1.0,
     textTransform: 'uppercase',
   },
   title: {
     fontSize: 24,
-    fontFamily: TypographyScale.h2.fontFamily,
-    fontWeight: TypographyScale.h2.fontWeight,
-    letterSpacing: TypographyScale.h2.letterSpacing,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+    fontWeight: '800',
+    lineHeight: 30,
+    letterSpacing: -0.5,
     marginTop: PrimitiveTokens.space['0_5'],
   },
   scrollContent: {
@@ -650,19 +657,23 @@ const styles = StyleSheet.create({
     gap: PrimitiveTokens.space[2],
   },
   sectionHeading: {
-    fontSize: TypographyScale.micro.fontSize,
-    fontFamily: TypographyScale.micro.fontFamily,
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
     fontWeight: '700',
+    lineHeight: 16,
     letterSpacing: 1.0,
   },
   sectionHint: {
-    fontSize: TypographyScale.caption.fontSize,
-    fontFamily: TypographyScale.caption.fontFamily,
+    fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    fontWeight: '500',
+    lineHeight: 18,
   },
   sectionCountText: {
-    fontSize: TypographyScale.caption.fontSize,
-    fontFamily: TypographyScale.caption.fontFamily,
+    fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.semibold,
     fontWeight: '600',
+    lineHeight: 18,
   },
   anchorsGroup: {
     gap: PrimitiveTokens.space[3],
@@ -697,26 +708,26 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  anchorTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
   anchorTitle: {
-    fontSize: 15,
-    fontFamily: TypographyScale.body.fontFamily,
+    fontSize: 16,
+    fontFamily: PrimitiveTokens.font.family.bold,
     fontWeight: '700',
+    lineHeight: 22,
+    includeFontPadding: false,
   },
   anchorValueText: {
-    fontSize: 19,
-    fontFamily: TypographyScale.h3.fontFamily,
+    fontSize: 16,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
     fontWeight: '800',
-    letterSpacing: -0.3,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+    includeFontPadding: false,
   },
   anchorMeta: {
     fontSize: 13,
-    fontFamily: TypographyScale.caption.fontFamily,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    fontWeight: '500',
+    lineHeight: 18,
     marginTop: 2,
   },
   anchorDivider: {
@@ -793,8 +804,10 @@ const styles = StyleSheet.create({
   },
   habitName: {
     fontSize: 16,
-    fontFamily: TypographyScale.body.fontFamily,
+    fontFamily: PrimitiveTokens.font.family.semibold,
     fontWeight: '600',
+    lineHeight: 22,
+    includeFontPadding: false,
   },
   divider: {
     height: 1,

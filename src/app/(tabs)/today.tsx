@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -22,19 +21,20 @@ import {
   CircadianCelebrationBurst,
   EmptyState,
   ErrorState,
-  HabitCheckControl,
   IconButton,
   LoadingState,
   Toast,
 } from '@/components/ui';
 import { TodayHeader } from '@/features/today/components/TodayHeader';
+import { DailyGoalsSection } from '@/features/today/components/DailyGoalsSection';
+import { HabitsSection } from '@/features/today/components/HabitsSection';
 import { useTheme } from '@/hooks/use-theme';
 import {
   PrimitiveTokens,
   SemanticLightTokens,
   TypographyScale,
 } from '@/theme/tokens.generated';
-import { cleanHabitName, getHabitBrandMeta } from '@/constants/habits';
+
 import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
 import { triggerHaptic } from '@/utils/haptics';
 import { WakePickerModal } from '@/features/today/WakePickerModal';
@@ -240,17 +240,18 @@ export default function TodayScreen() {
               onReplayCelebration={handleReplayCelebration}
             />
 
-            {/* 2. Interactive Daily Goals (Wake-up, Water, Study & Focus) */}
-            <View style={styles.sectionHeadingRow}>
-              <Text style={[styles.sectionHeading, { color: theme.colors.textSecondary }]}>
-                DAILY GOALS
-              </Text>
-              <Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>
-                {completedGoalsCount} of 3 done
-              </Text>
-            </View>
-
-            <View style={styles.anchorsGroup}>
+            <DailyGoalsSection
+              theme={theme}
+              routine={routine}
+              breakdown={breakdown}
+              completedGoalsCount={completedGoalsCount}
+              wakeGoalMet={wakeGoalMet}
+              wakeLateLabel={wakeLateLabel}
+              isSmallPhone={isSmallPhone}
+              openWakePicker={openWakePicker}
+              handleLogWakeUp={handleLogWakeUp}
+              onAlarmSettings={() => setShowAlarmModal(true)}
+            >
               {/* Anchor A: Wake-up with Integrated Circadian Alarm */}
               <View
                 style={[
@@ -461,120 +462,15 @@ export default function TodayScreen() {
                   },
                 ]}
               />
-            </View>
+            </DailyGoalsSection>
 
-            {/* 3. Habits (Bonus) Section */}
-            <View style={styles.sectionHeadingRow}>
-              <View style={styles.habitsHeadingLeft}>
-                <Text style={[styles.sectionHeading, { color: theme.colors.textSecondary }]}>
-                  HABITS (BONUS)
-                </Text>
-                <Pressable
-                  onPress={() => router.push('/add-routine')}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Manage Habits"
-                  style={({ pressed }) => [
-                    styles.manageHabitsPill,
-                    {
-                      backgroundColor: theme.colors.surfaceAlt,
-                      borderColor: theme.colors.borderSubtle,
-                    },
-                    pressed && { opacity: 0.7 },
-                  ]}>
-                  <Ionicons name="create-outline" size={11} color={theme.colors.textSecondary} />
-                  <Text style={[styles.manageHabitsText, { color: theme.colors.textSecondary }]}>
-                    Manage
-                  </Text>
-                </Pressable>
-              </View>
-              <Text
-                style={[
-                  styles.sectionCountText,
-                  {
-                    color: completedHabits > 0 ? theme.colors.success : theme.colors.textMuted,
-                  },
-                ]}>
-                {completedHabits} of {totalHabits} completed
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.habitsGroupCard,
-                {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.border,
-                },
-              ]}>
-              {sortedActivities.length > 0 ? (
-                sortedActivities.map((act, index) => {
-                  const isDone = Boolean(act.value);
-                  const isLast = index === sortedActivities.length - 1;
-                  const displayName = cleanHabitName(act.name);
-                  const meta = getHabitBrandMeta(act.name, theme.isDark);
-
-                  return (
-                    <React.Fragment key={act.activityId}>
-                      <Pressable
-                        onPress={() => handleToggleHabit(act.activityId, isDone)}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: isDone }}
-                        accessibilityLabel={`${displayName}, ${isDone ? 'completed' : 'incomplete'}`}
-                        style={({ pressed }) => [
-                          styles.habitRow,
-                          pressed && { opacity: 0.75 },
-                        ]}>
-                        <View style={styles.habitLeft}>
-                          <View
-                            style={[
-                              styles.habitIconCircle,
-                              { backgroundColor: meta.tileBg },
-                            ]}>
-                            <Ionicons name={meta.icon} size={18} color={meta.iconColor} />
-                          </View>
-
-                          <Text
-                            style={[
-                              styles.habitName,
-                              {
-                                color: isDone ? theme.colors.textSecondary : theme.colors.text,
-                                textDecorationLine: isDone ? 'line-through' : 'none',
-                              },
-                            ]}
-                            numberOfLines={1}>
-                            {displayName}
-                          </Text>
-                        </View>
-
-                        <View pointerEvents="none">
-                          <HabitCheckControl
-                            completed={isDone}
-                            onToggle={() => {}}
-                            size={32}
-                          />
-                        </View>
-                      </Pressable>
-
-                      {!isLast && (
-                        <View
-                          style={[
-                            styles.divider,
-                            { backgroundColor: theme.colors.borderSubtle },
-                          ]}
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })
-              ) : (
-                <View style={styles.noHabitsBox}>
-                  <Text style={[styles.noHabitsText, { color: theme.colors.textSecondary }]}>
-                    No habits planned for today. Tap Manage to customize.
-                  </Text>
-                </View>
-              )}
-            </View>
+            <HabitsSection
+              theme={theme}
+              sortedActivities={sortedActivities}
+              totalHabits={totalHabits}
+              completedHabits={completedHabits}
+              handleToggleHabit={handleToggleHabit}
+            />
           </View>
         )}
       </ScrollView>

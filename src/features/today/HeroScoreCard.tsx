@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScaledText as Text } from '@/components/ui/Text';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -158,8 +159,28 @@ export const HeroScoreCard: React.FC<HeroScoreCardProps> = ({
 
           {/* Contextual Message */}
           <View style={styles.msgCol}>
-            <Text style={[styles.msgTitle, { color: theme.colors.text }]}>{title}</Text>
-            <Text style={[styles.msgSub, { color: theme.colors.textSecondary }]}>{subtitle}</Text>
+            <Text
+              style={[
+                styles.msgTitle,
+                {
+                  color: theme.colors.text,
+                  fontSize: isTablet ? 16 : 15,
+                  lineHeight: isTablet ? 23 : 21,
+                },
+              ]}>
+              {title}
+            </Text>
+            <Text
+              style={[
+                styles.msgSub,
+                {
+                  color: theme.colors.textSecondary,
+                  fontSize: isTablet ? 14 : 13,
+                  lineHeight: isTablet ? 20 : 18,
+                },
+              ]}>
+              {subtitle}
+            </Text>
           </View>
         </View>
 
@@ -240,14 +261,12 @@ const styles = StyleSheet.create({
   },
   scoreNum: {
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    fontWeight: '800',
     letterSpacing: -0.8,
     includeFontPadding: false,
   },
   scoreDenom: {
     fontSize: 12,
     fontFamily: PrimitiveTokens.font.family.semibold,
-    fontWeight: '600',
     lineHeight: 16,
     marginTop: 1,
     includeFontPadding: false,
@@ -257,16 +276,10 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   msgTitle: {
-    fontSize: 15,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
-    lineHeight: 21,
   },
   msgSub: {
-    fontSize: 13,
     fontFamily: PrimitiveTokens.font.family.medium,
-    fontWeight: '500',
-    lineHeight: 18,
     marginTop: 4,
   },
   chipsRow: {
@@ -289,13 +302,11 @@ const styles = StyleSheet.create({
   chipLabel: {
     fontSize: 12,
     fontFamily: PrimitiveTokens.font.family.semibold,
-    fontWeight: '600',
     lineHeight: 16,
   },
   chipVal: {
     fontSize: 14,
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    fontWeight: '800',
     lineHeight: 18,
     marginTop: 2,
   },

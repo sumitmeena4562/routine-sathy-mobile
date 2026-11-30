@@ -84,6 +84,11 @@ export const Text: React.FC<TextProps> = ({
   );
 };
 
+export const ScaledText: React.FC<RNTextProps> = ({
+  maxFontSizeMultiplier = 1.3,
+  ...rest
+}) => <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} {...rest} />;
+
 const styles = StyleSheet.create({
   base: {
     fontFamily: PrimitiveTokens.font.family.regular,

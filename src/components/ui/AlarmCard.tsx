@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Animated, StyleSheet, View, Pressable, Text, Platform } from 'react-native';
+import { Animated, StyleSheet, View, Pressable, Platform } from 'react-native';
+import { ScaledText as Text } from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/hooks/use-theme';
@@ -235,7 +236,6 @@ const styles = StyleSheet.create({
   embeddedAlarmTitle: {
     fontSize: 16,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     lineHeight: 22,
     includeFontPadding: false,
   },
@@ -259,7 +259,6 @@ const styles = StyleSheet.create({
   embeddedAnchorMeta: {
     fontSize: 13,
     fontFamily: PrimitiveTokens.font.family.medium,
-    fontWeight: '500',
     lineHeight: 18,
     marginTop: 2,
   },

@@ -5,10 +5,10 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { ScaledText as Text } from '@/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -196,7 +196,14 @@ export default function TodayScreen() {
               {formattedDate.toUpperCase()}
             </Text>
             <Text
-              style={[styles.title, { color: theme.colors.text }]}
+              style={[
+                styles.title,
+                {
+                  color: theme.colors.text,
+                  fontSize: isTablet ? 28 : isSmallPhone ? 22 : 24,
+                  lineHeight: isTablet ? 34 : isSmallPhone ? 28 : 30,
+                },
+              ]}
               numberOfLines={1}
               adjustsFontSizeToFit>
               {greeting}, {firstName}
@@ -622,16 +629,12 @@ const styles = StyleSheet.create({
   dateSub: {
     fontSize: 12,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     lineHeight: 16,
     letterSpacing: 1.0,
     textTransform: 'uppercase',
   },
   title: {
-    fontSize: 24,
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    fontWeight: '800',
-    lineHeight: 30,
     letterSpacing: -0.5,
     marginTop: PrimitiveTokens.space['0_5'],
   },
@@ -659,20 +662,17 @@ const styles = StyleSheet.create({
   sectionHeading: {
     fontSize: 12,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     lineHeight: 16,
     letterSpacing: 1.0,
   },
   sectionHint: {
     fontSize: 13,
     fontFamily: PrimitiveTokens.font.family.medium,
-    fontWeight: '500',
     lineHeight: 18,
   },
   sectionCountText: {
     fontSize: 13,
     fontFamily: PrimitiveTokens.font.family.semibold,
-    fontWeight: '600',
     lineHeight: 18,
   },
   anchorsGroup: {
@@ -711,14 +711,12 @@ const styles = StyleSheet.create({
   anchorTitle: {
     fontSize: 16,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     lineHeight: 22,
     includeFontPadding: false,
   },
   anchorValueText: {
     fontSize: 16,
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    fontWeight: '800',
     lineHeight: 22,
     letterSpacing: -0.2,
     includeFontPadding: false,
@@ -726,7 +724,6 @@ const styles = StyleSheet.create({
   anchorMeta: {
     fontSize: 13,
     fontFamily: PrimitiveTokens.font.family.medium,
-    fontWeight: '500',
     lineHeight: 18,
     marginTop: 2,
   },
@@ -805,7 +802,6 @@ const styles = StyleSheet.create({
   habitName: {
     fontSize: 16,
     fontFamily: PrimitiveTokens.font.family.semibold,
-    fontWeight: '600',
     lineHeight: 22,
     includeFontPadding: false,
   },

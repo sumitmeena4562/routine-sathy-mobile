@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScaledText as Text } from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Badge, ProgressBar } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
@@ -180,14 +181,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     lineHeight: 22,
     includeFontPadding: false,
   },
   valueText: {
     fontSize: 16,
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    fontWeight: '800',
     lineHeight: 22,
     letterSpacing: -0.2,
     includeFontPadding: false,
@@ -195,7 +194,6 @@ const styles = StyleSheet.create({
   targetText: {
     fontSize: 13,
     fontFamily: PrimitiveTokens.font.family.medium,
-    fontWeight: '500',
     lineHeight: 18,
     marginTop: 2,
   },
@@ -226,7 +224,6 @@ const styles = StyleSheet.create({
   actionBtnText: {
     fontSize: 14,
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontWeight: '700',
     lineHeight: 18,
   },
 });

@@ -54,6 +54,9 @@ export function ProgressBar({
 
   return (
     <View
+      accessible={true}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(clampedProgress * 100) }}
       style={[
         styles.track,
         {

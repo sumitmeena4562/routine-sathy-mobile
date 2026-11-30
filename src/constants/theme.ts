@@ -190,10 +190,10 @@ export const Colors = {
     surface: SemanticDarkTokens.color.bg.surface,
     surfaceElevated: SemanticDarkTokens.color.bg.surfaceAlt,
     surfaceAlt: SemanticDarkTokens.color.bg.surfaceAlt,
-    surfaceOverlay: 'rgba(5, 36, 24, 0.95)',
+    surfaceOverlay: 'rgba(7, 20, 15, 0.95)',
 
     backgroundElement: SemanticDarkTokens.color.bg.surfaceAlt,
-    backgroundSelected: 'rgba(207, 227, 214, 0.20)',
+    backgroundSelected: SemanticDarkTokens.color.state.successBg,
 
     text: SemanticDarkTokens.color.text.primary,
     textSecondary: SemanticDarkTokens.color.text.secondary,
@@ -204,11 +204,11 @@ export const Colors = {
     borderSubtle: SemanticDarkTokens.color.border.subtle,
     borderFocus: SemanticDarkTokens.color.border.focus,
 
-    glassSurface: 'rgba(7, 38, 27, 0.75)',
-    glassSurfaceHeavy: 'rgba(7, 38, 27, 0.92)',
-    glassSurfaceSubtle: 'rgba(7, 38, 27, 0.50)',
-    glassBorder: 'rgba(207, 227, 214, 0.15)',
-    glassBorderSubtle: 'rgba(207, 227, 214, 0.08)',
+    glassSurface: 'rgba(14, 34, 25, 0.80)',
+    glassSurfaceHeavy: 'rgba(14, 34, 25, 0.92)',
+    glassSurfaceSubtle: 'rgba(14, 34, 25, 0.55)',
+    glassBorder: SemanticDarkTokens.color.border.default,
+    glassBorderSubtle: SemanticDarkTokens.color.border.subtle,
 
     ambientOrb1: '#07261B',
     ambientOrb2: '#0B3D2E',

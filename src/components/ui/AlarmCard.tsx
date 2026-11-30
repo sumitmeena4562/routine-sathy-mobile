@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, View, Pressable, Switch, Text, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, StyleSheet, View, Pressable, Text, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,6 +15,15 @@ interface AlarmCardProps {
 export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) {
   const theme = useTheme();
   const { config, toggleAlarm, countdownText } = useAlarmContext();
+  const [thumbAnim] = useState(() => new Animated.Value(config.enabled ? 1 : 0));
+
+  useEffect(() => {
+    Animated.timing(thumbAnim, {
+      toValue: config.enabled ? 1 : 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+  }, [config.enabled, thumbAnim]);
 
   const handleToggle = (val: boolean) => {
     if (Platform.OS !== 'web') {
@@ -56,61 +65,103 @@ export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) 
           style={[
             styles.miniIconTile,
             {
-              backgroundColor: config.enabled ? amberBg : theme.colors.surfaceAlt,
+              width: embedded ? 44 : 36,
+              height: embedded ? 44 : 36,
+              borderRadius: embedded ? 14 : 11,
+              borderWidth: embedded ? 0 : 1,
+              backgroundColor: embedded
+                ? theme.colors.surfaceAlt
+                : config.enabled
+                  ? amberBg
+                  : theme.colors.surfaceAlt,
               borderColor: config.enabled ? amberBorder : theme.colors.borderSubtle,
             },
           ]}
         >
           <Ionicons
             name={config.enabled ? 'alarm' : 'alarm-outline'}
-            size={16}
-            color={config.enabled ? amberText : theme.colors.textMuted}
+            size={embedded ? 20 : 16}
+            color={
+              embedded
+                ? config.enabled
+                  ? theme.colors.error
+                  : theme.colors.textMuted
+                : config.enabled
+                  ? amberText
+                  : theme.colors.textMuted
+            }
           />
         </View>
 
         <View style={styles.anchorDetails}>
           <View style={styles.anchorTitleRow}>
             <Text style={[styles.alarmTitle, { color: theme.colors.text }]}>
-              Circadian Alarm
+              {embedded ? `Alarm · ${formattedTime}` : 'Circadian Alarm'}
             </Text>
-            <View
-              style={[
-                styles.timeBadge,
-                {
-                  backgroundColor: config.enabled ? amberBg : theme.colors.surfaceAlt,
-                  borderColor: config.enabled ? amberBorder : theme.colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.timeBadgeText,
-                  { color: config.enabled ? amberText : theme.colors.textMuted },
-                ]}
-              >
-                {formattedTime}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} style={{ marginLeft: 2 }} />
+            {!embedded && (
+              <>
+                <View
+                  style={[
+                    styles.timeBadge,
+                    {
+                      backgroundColor: config.enabled ? amberBg : theme.colors.surfaceAlt,
+                      borderColor: config.enabled ? amberBorder : theme.colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.timeBadgeText,
+                      { color: config.enabled ? amberText : theme.colors.textMuted },
+                    ]}
+                  >
+                    {formattedTime}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} style={{ marginLeft: 2 }} />
+              </>
+            )}
           </View>
 
           <Text style={[styles.anchorMeta, { color: theme.colors.textSecondary }]}>
-            {config.enabled ? `🔔 ${countdownText}` : 'Alarm is turned off'}
+            {config.enabled ? countdownText : 'Alarm off'}
           </Text>
         </View>
       </Pressable>
 
       {/* Right toggle */}
       <View style={styles.rightControls}>
-        <Switch
-          value={config.enabled}
-          onValueChange={handleToggle}
-          trackColor={{
-            false: theme.colors.surfaceAlt,
-            true: PrimitiveTokens.color.amber[400],
-          }}
-          thumbColor={config.enabled ? '#FFFFFF' : theme.colors.textMuted}
-        />
+        <Pressable
+          onPress={() => handleToggle(!config.enabled)}
+          hitSlop={8}
+          accessibilityRole="switch"
+          accessibilityLabel="Toggle alarm"
+          accessibilityState={{ checked: config.enabled }}
+          style={[
+            styles.customSwitchTrack,
+            {
+              backgroundColor: config.enabled
+                ? theme.colors.success
+                : theme.colors.border,
+            },
+          ]}
+        >
+          <Animated.View
+            style={[
+              styles.customSwitchThumb,
+              {
+                transform: [
+                  {
+                    translateX: thumbAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, 22],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        </Pressable>
       </View>
     </View>
   );
@@ -182,5 +233,23 @@ const styles = StyleSheet.create({
   rightControls: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  customSwitchTrack: {
+    width: 52,
+    height: 30,
+    borderRadius: 15,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  customSwitchThumb: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: PrimitiveTokens.color.neutral[0],
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 2,
+    elevation: 2,
   },
 });

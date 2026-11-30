@@ -1,0 +1,774 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useAuth } from '@/context/AuthContext';
+import { useAlarmContext } from '@/context/AlarmContext';
+import { getTodayDateString, routineService } from '@/services/routine';
+import { Storage } from '@/utils/storage';
+import {
+  HabitItem,
+  RoutineData,
+  RoutineStats,
+  UserGoals,
+} from '@/types/routine';
+import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
+import { triggerHaptic } from '@/utils/haptics';
+import { calcScoreBreakdown, computeDisplayActivities } from './scoreFormula';
+import { getVerifiedSession, offlineQueue } from '@/utils/offlineQueue';
+
+function getRoutineCacheKey(userId: string, date: string): string {
+  return `cached_routine_${userId}_${date}`;
+}
+
+function getGoalsCacheKey(userId: string): string {
+  return `cached_user_goals_${userId}`;
+}
+
+function getStatsCacheKey(userId: string): string {
+  return `cached_user_stats_${userId}`;
+}
+
+function getHabitsCacheKey(userId: string): string {
+  return `cached_user_habits_${userId}`;
+}
+
+export interface TodayToastState {
+  visible: boolean;
+  type: 'success' | 'error' | 'info';
+  message: string;
+}
+
+export function useTodayRoutine() {
+  const { user } = useAuth();
+  const { isRinging: isAlarmRinging } = useAlarmContext();
+
+  const [activeDate, setActiveDate] = useState<string>(() => getTodayDateString());
+  const [routine, setRoutine] = useState<RoutineData | null>(null);
+  const [goals, setGoals] = useState<UserGoals | null>(null);
+  const [, setStats] = useState<RoutineStats | null>(null);
+  const [userHabits, setUserHabits] = useState<HabitItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [prevUserId, setPrevUserId] = useState<string | undefined>(user?._id);
+  const [toast, setToast] = useState<TodayToastState | null>(null);
+
+  // Synchronous React-safe state isolation on user switch / logout
+  if (user?._id !== prevUserId) {
+    setPrevUserId(user?._id);
+    setRoutine(null);
+    setGoals(null);
+    setStats(null);
+    setUserHabits([]);
+    setToast(null);
+    setLoading(Boolean(user?._id));
+  }
+
+  const prevAlarmRingingRef = useRef(isAlarmRinging);
+  const lastLoadedDateRef = useRef<string>(activeDate);
+
+  // Synchronized state tracker & debounced save queue for rapid taps
+  const pendingRoutineRef = useRef<RoutineData | null>(null);
+  const pendingSyncOwnerRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingToastMsgRef = useRef<string | null>(null);
+  const latestGoalsRef = useRef<UserGoals | null>(goals);
+  const userIdRef = useRef<string | undefined>(user?._id);
+
+  // Active sync operation ownership tracker: user, operation token & generation
+  const activeSyncOpRef = useRef<{ userId: string; opId: string } | null>(null);
+  const syncGenerationRef = useRef<number>(0);
+  const hasQueuedSyncRef = useRef<boolean>(false);
+
+  // Operation generation tokens for background flush concurrency & ownership
+  const activeFlushIdRef = useRef<string | null>(null);
+  const flushGenerationRef = useRef<number>(0);
+
+  useEffect(() => {
+    latestGoalsRef.current = goals;
+  }, [goals]);
+
+  // Synchronously align refs, cancel debounce timers, and teardown previous user sync state
+  useLayoutEffect(() => {
+    if (userIdRef.current && userIdRef.current !== user?._id) {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      pendingRoutineRef.current = null;
+      pendingSyncOwnerRef.current = null;
+      pendingToastMsgRef.current = null;
+      hasQueuedSyncRef.current = false;
+      syncGenerationRef.current += 1;
+      activeSyncOpRef.current = null;
+      flushGenerationRef.current += 1;
+      activeFlushIdRef.current = null;
+    }
+    userIdRef.current = user?._id;
+  }, [user?._id]);
+
+  // Secondary effect cleanup on user change
+  useEffect(() => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    pendingRoutineRef.current = null;
+    pendingSyncOwnerRef.current = null;
+  }, [user?._id]);
+
+  // Offline-first instant hydration from user-scoped local cache
+  useEffect(() => {
+    const currentUserId = user?._id;
+    if (!currentUserId) return;
+
+    let active = true;
+
+    const hydrateFromCache = async () => {
+      try {
+        const todayDate = getTodayDateString();
+        const [cachedRoutine, cachedGoals, cachedStats, cachedHabits] = await Promise.all([
+          Storage.getItem(getRoutineCacheKey(currentUserId, todayDate)),
+          Storage.getItem(getGoalsCacheKey(currentUserId)),
+          Storage.getItem(getStatsCacheKey(currentUserId)),
+          Storage.getItem(getHabitsCacheKey(currentUserId)),
+        ]);
+
+        if (!active || userIdRef.current !== currentUserId || user?._id !== currentUserId) return;
+
+        if (cachedRoutine) {
+          try {
+            const parsed = JSON.parse(cachedRoutine);
+            if (parsed && active && userIdRef.current === currentUserId && user?._id === currentUserId) {
+              setRoutine(parsed);
+              pendingRoutineRef.current = parsed;
+              setLoading(false);
+            }
+          } catch {}
+        }
+        if (cachedGoals) {
+          try {
+            const parsed = JSON.parse(cachedGoals);
+            if (parsed && active && userIdRef.current === currentUserId && user?._id === currentUserId) {
+              setGoals(parsed);
+            }
+          } catch {}
+        }
+        if (cachedStats) {
+          try {
+            const parsed = JSON.parse(cachedStats);
+            if (parsed && active && userIdRef.current === currentUserId && user?._id === currentUserId) {
+              setStats(parsed);
+            }
+          } catch {}
+        }
+        if (cachedHabits) {
+          try {
+            const parsed = JSON.parse(cachedHabits);
+            if (Array.isArray(parsed) && parsed.length > 0 && active && userIdRef.current === currentUserId && user?._id === currentUserId) {
+              setUserHabits(parsed);
+            }
+          } catch {}
+        }
+      } catch {
+        // Fall back cleanly to live network fetch
+      }
+    };
+
+    hydrateFromCache();
+
+    return () => {
+      active = false;
+    };
+  }, [user?._id]);
+
+  // Trigger non-blocking background synchronization of any pending offline mutations
+  const triggerBackgroundOfflineFlush = useCallback(() => {
+    const activeUserId = user?._id;
+    if (!activeUserId) return;
+
+    if (activeFlushIdRef.current !== null) return;
+
+    const currentGeneration = ++flushGenerationRef.current;
+    const operationId = `${activeUserId}_${currentGeneration}`;
+    activeFlushIdRef.current = operationId;
+
+    offlineQueue
+      .flushPendingRoutine(activeUserId)
+      .then((lastSaved) => {
+        if (
+          lastSaved &&
+          lastSaved.date === getTodayDateString() &&
+          activeFlushIdRef.current === operationId &&
+          flushGenerationRef.current === currentGeneration &&
+          user?._id === activeUserId &&
+          userIdRef.current === activeUserId &&
+          !syncTimerRef.current &&
+          !activeSyncOpRef.current &&
+          !hasQueuedSyncRef.current
+        ) {
+          pendingRoutineRef.current = lastSaved;
+          setRoutine(lastSaved);
+          Storage.setItem(
+            getRoutineCacheKey(activeUserId, getTodayDateString()),
+            JSON.stringify(lastSaved)
+          ).catch(() => {});
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (activeFlushIdRef.current === operationId) {
+          activeFlushIdRef.current = null;
+        }
+      });
+  }, [user]);
+
+  const fetchData = useCallback(async () => {
+    const fetchUserId = user?._id;
+    if (!fetchUserId) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
+    triggerBackgroundOfflineFlush();
+
+    const todayDate = getTodayDateString();
+    lastLoadedDateRef.current = todayDate;
+    setActiveDate(todayDate);
+
+    try {
+      const primaryPromise = Promise.allSettled([
+        routineService.getTodayRoutine(todayDate),
+        routineService.getUserHabits(),
+      ]).then(([routineRes, habitsRes]) => {
+        if (userIdRef.current !== fetchUserId || user?._id !== fetchUserId) {
+          return;
+        }
+
+        if (routineRes.status === 'fulfilled' && routineRes.value) {
+          setRoutine(routineRes.value);
+          if (!syncTimerRef.current && !activeSyncOpRef.current) {
+            pendingRoutineRef.current = routineRes.value;
+          }
+          Storage.setItem(
+            getRoutineCacheKey(fetchUserId, todayDate),
+            JSON.stringify(routineRes.value)
+          ).catch(() => {});
+        }
+
+        if (habitsRes.status === 'fulfilled' && habitsRes.value) {
+          setUserHabits(habitsRes.value);
+          Storage.setItem(
+            getHabitsCacheKey(fetchUserId),
+            JSON.stringify(habitsRes.value)
+          ).catch(() => {});
+        }
+
+        setLoading(false);
+      });
+
+      const secondaryPromise = Promise.allSettled([
+        routineService.getUserGoals(),
+        routineService.getRoutineStats(),
+      ]).then(([goalsRes, statsRes]) => {
+        if (userIdRef.current !== fetchUserId || user?._id !== fetchUserId) {
+          return;
+        }
+
+        if (goalsRes.status === 'fulfilled' && goalsRes.value) {
+          setGoals(goalsRes.value);
+          Storage.setItem(getGoalsCacheKey(fetchUserId), JSON.stringify(goalsRes.value)).catch(() => {});
+        }
+        if (statsRes.status === 'fulfilled' && statsRes.value) {
+          setStats(statsRes.value);
+          Storage.setItem(getStatsCacheKey(fetchUserId), JSON.stringify(statsRes.value)).catch(() => {});
+        }
+      });
+
+      await Promise.allSettled([primaryPromise, secondaryPromise]);
+    } catch {
+      // Handled by settled branches
+    } finally {
+      if (userIdRef.current === fetchUserId && user?._id === fetchUserId) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [user, triggerBackgroundOfflineFlush]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [fetchData])
+  );
+
+  // Midnight rollover: refresh cleanly when app returns to foreground on a new calendar day
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const currentDate = getTodayDateString();
+      if (currentDate !== lastLoadedDateRef.current) {
+        lastLoadedDateRef.current = currentDate;
+        setActiveDate(currentDate);
+        if (!syncTimerRef.current && !activeSyncOpRef.current) {
+          pendingRoutineRef.current = null;
+        }
+        void fetchData();
+      }
+    });
+    return () => subscription.remove();
+  }, [fetchData]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    void fetchData();
+  }, [fetchData]);
+
+  // If alarm is dismissed, auto-refresh Today screen so water intake & wake up time immediately show up
+  useEffect(() => {
+    if (prevAlarmRingingRef.current && !isAlarmRinging) {
+      void fetchData();
+    }
+    prevAlarmRingingRef.current = isAlarmRinging;
+  }, [isAlarmRinging, fetchData]);
+
+  const displayActivities = computeDisplayActivities(userHabits, routine);
+  const totalHabits = displayActivities.length;
+  const completedHabits = displayActivities.filter((a) => Boolean(a.value)).length;
+
+  const sortedActivities = useMemo(() => {
+    return [...displayActivities].sort((a, b) => {
+      const aDone = Boolean(a.value);
+      const bDone = Boolean(b.value);
+      if (aDone === bDone) return 0;
+      return aDone ? 1 : -1;
+    });
+  }, [displayActivities]);
+
+  const breakdown = calcScoreBreakdown(
+    routine?.wakeUpTime,
+    routine?.waterIntake ?? 0,
+    routine?.studyHours ?? 0,
+    goals
+  );
+
+  // Unmount cleanup: safely preserve pending debounced routine under verified owner identity
+  useEffect(() => {
+    return () => {
+      const activeTimer = syncTimerRef.current;
+      if (activeTimer) {
+        clearTimeout(activeTimer);
+        syncTimerRef.current = null;
+
+        const pendingPayload = pendingRoutineRef.current;
+        const capturedOwnerId = pendingSyncOwnerRef.current;
+        const activeUserId = userIdRef.current;
+
+        pendingRoutineRef.current = null;
+        pendingSyncOwnerRef.current = null;
+        pendingToastMsgRef.current = null;
+
+        if (
+          pendingPayload &&
+          capturedOwnerId &&
+          activeUserId &&
+          pendingPayload.user === capturedOwnerId &&
+          capturedOwnerId === activeUserId
+        ) {
+          offlineQueue
+            .queuePendingRoutine(pendingPayload, capturedOwnerId)
+            .catch(async () => {
+              try {
+                const verifiedSession = await getVerifiedSession(capturedOwnerId);
+                if (verifiedSession && verifiedSession.userId === capturedOwnerId) {
+                  const dateKey = pendingPayload.date || getTodayDateString();
+                  await Storage.setItem(
+                    getRoutineCacheKey(capturedOwnerId, dateKey),
+                    JSON.stringify(pendingPayload)
+                  );
+                }
+              } catch {
+                // Best-effort preservation
+              }
+            });
+        }
+      }
+    };
+  }, []);
+
+  // Flushes the accumulated pending routine state to backend safely
+  const flushSyncRoutine = useCallback(async () => {
+    const syncUserId = user?._id;
+    if (!syncUserId) return;
+
+    if (activeSyncOpRef.current && activeSyncOpRef.current.userId === syncUserId) {
+      hasQueuedSyncRef.current = true;
+      return;
+    }
+
+    const currentGeneration = ++syncGenerationRef.current;
+    const opId = `${syncUserId}_${currentGeneration}`;
+    activeSyncOpRef.current = { userId: syncUserId, opId };
+
+    try {
+      while (true) {
+        if (
+          user?._id !== syncUserId ||
+          userIdRef.current !== syncUserId ||
+          activeSyncOpRef.current?.opId !== opId ||
+          syncGenerationRef.current !== currentGeneration
+        ) {
+          break;
+        }
+
+        hasQueuedSyncRef.current = false;
+        const dataToSave = pendingRoutineRef.current;
+        if (!dataToSave) break;
+
+        if (dataToSave.user && dataToSave.user !== syncUserId) {
+          break;
+        }
+
+        const verifiedSession = await getVerifiedSession(syncUserId);
+        if (
+          !verifiedSession ||
+          verifiedSession.userId !== syncUserId ||
+          user?._id !== syncUserId ||
+          userIdRef.current !== syncUserId ||
+          activeSyncOpRef.current?.opId !== opId ||
+          syncGenerationRef.current !== currentGeneration
+        ) {
+          if (!verifiedSession) {
+            let preserveStatus: 'queued' | 'quarantined' | 'failed' = 'failed';
+            try {
+              const res = await offlineQueue.queuePendingRoutine(dataToSave, syncUserId);
+              preserveStatus = res ? res.status : 'queued';
+            } catch {
+              preserveStatus = 'failed';
+            }
+
+            if (
+              user?._id === syncUserId &&
+              userIdRef.current === syncUserId &&
+              syncGenerationRef.current === currentGeneration &&
+              preserveStatus === 'failed'
+            ) {
+              setToast({
+                visible: true,
+                type: 'error',
+                message: 'Session unavailable and device storage failed. Changes may not be saved.',
+              });
+            }
+          }
+          break;
+        }
+
+        let saved: RoutineData;
+        try {
+          saved = await routineService.saveRoutine(
+            {
+              date: dataToSave.date || getTodayDateString(),
+              wakeUpTime: dataToSave.wakeUpTime,
+              waterIntake: dataToSave.waterIntake,
+              studyHours: dataToSave.studyHours,
+              activities: dataToSave.activities,
+            },
+            {
+              token: verifiedSession.token,
+              skipAuthRefresh: true,
+            }
+          );
+        } catch {
+          let queueStatus: 'queued' | 'quarantined' | 'failed' = 'failed';
+          try {
+            const res = await offlineQueue.queuePendingRoutine(dataToSave, syncUserId);
+            queueStatus = res ? res.status : 'queued';
+          } catch {
+            queueStatus = 'failed';
+          }
+
+          if (
+            user?._id === syncUserId &&
+            userIdRef.current === syncUserId &&
+            syncGenerationRef.current === currentGeneration
+          ) {
+            if (queueStatus === 'failed') {
+              setToast({
+                visible: true,
+                type: 'error',
+                message: 'Save failed and device storage is unavailable. Changes may not be preserved.',
+              });
+            } else if (queueStatus === 'quarantined') {
+              setToast({
+                visible: true,
+                type: 'info',
+                message: 'Session changed. Pending update safely isolated.',
+              });
+            } else {
+              setToast({
+                visible: true,
+                type: 'info',
+                message: 'Saved offline. Changes will sync when online.',
+              });
+            }
+          }
+          break;
+        }
+
+        if (
+          user?._id !== syncUserId ||
+          userIdRef.current !== syncUserId ||
+          activeSyncOpRef.current?.opId !== opId ||
+          syncGenerationRef.current !== currentGeneration
+        ) {
+          break;
+        }
+
+        if (!hasQueuedSyncRef.current && !syncTimerRef.current) {
+          pendingRoutineRef.current = saved;
+          setRoutine(saved);
+        }
+
+        Storage.setItem(
+          getRoutineCacheKey(syncUserId, saved.date || getTodayDateString()),
+          JSON.stringify(saved)
+        ).catch(() => {});
+
+        if (pendingToastMsgRef.current && user?._id === syncUserId && userIdRef.current === syncUserId) {
+          setToast({
+            visible: true,
+            type: 'success',
+            message: pendingToastMsgRef.current,
+          });
+          pendingToastMsgRef.current = null;
+        }
+
+        if (!hasQueuedSyncRef.current) {
+          break;
+        }
+      }
+    } finally {
+      if (activeSyncOpRef.current?.opId === opId) {
+        activeSyncOpRef.current = null;
+      }
+    }
+  }, [user]);
+
+  const queueRoutineMutation = useCallback(
+    (
+      mutate: (current: RoutineData) => { next: RoutineData; toastMsg?: string },
+      debounceMs: number = 350
+    ) => {
+      const currentUserId = user?._id;
+      const base: RoutineData =
+        pendingRoutineRef.current ||
+        (routine
+          ? { ...routine }
+          : {
+              _id: '',
+              user: currentUserId ?? '',
+              date: getTodayDateString(),
+              wakeUpTime: undefined,
+              waterIntake: 0,
+              studyHours: 0,
+              activities: displayActivities,
+              score: 0,
+            });
+
+      const { next, toastMsg } = mutate({ ...base });
+      next.user = currentUserId ?? '';
+      pendingRoutineRef.current = next;
+      setRoutine(next);
+
+      if (toastMsg) {
+        pendingToastMsgRef.current = toastMsg;
+      }
+
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+        pendingSyncOwnerRef.current = null;
+      }
+
+      if (!currentUserId) return;
+
+      if (debounceMs <= 0) {
+        void flushSyncRoutine();
+      } else {
+        pendingSyncOwnerRef.current = currentUserId;
+        syncTimerRef.current = setTimeout(() => {
+          syncTimerRef.current = null;
+          pendingSyncOwnerRef.current = null;
+          void flushSyncRoutine();
+        }, debounceMs);
+      }
+    },
+    [routine, user?._id, displayActivities, flushSyncRoutine]
+  );
+
+  const handleQuickAddWater = useCallback(
+    (deltaLiters: number) => {
+      triggerHaptic('medium');
+
+      queueRoutineMutation((prev) => {
+        const currentWater = prev.waterIntake ?? 0;
+        const nextWater = Math.max(0, Math.min(8.0, Math.round((currentWater + deltaLiters) * 100) / 100));
+        const nextBreakdown = calcScoreBreakdown(
+          prev.wakeUpTime,
+          nextWater,
+          prev.studyHours ?? 0,
+          latestGoalsRef.current
+        );
+
+        return {
+          next: {
+            ...prev,
+            waterIntake: nextWater,
+            score: nextBreakdown.totalScore,
+          },
+          toastMsg:
+            deltaLiters > 0
+              ? `+${Math.round(deltaLiters * 1000)}ml water logged (${nextWater.toFixed(1)}L)`
+              : undefined,
+        };
+      }, 350);
+    },
+    [queueRoutineMutation]
+  );
+
+  const handleQuickAddStudy = useCallback(
+    (deltaHours: number) => {
+      triggerHaptic('medium');
+
+      queueRoutineMutation((prev) => {
+        const currentStudy = prev.studyHours ?? 0;
+        const nextStudy = Math.max(0, Math.min(14.0, Math.round((currentStudy + deltaHours) * 10) / 10));
+        const nextBreakdown = calcScoreBreakdown(
+          prev.wakeUpTime,
+          prev.waterIntake ?? 0,
+          nextStudy,
+          latestGoalsRef.current
+        );
+
+        return {
+          next: {
+            ...prev,
+            studyHours: nextStudy,
+            score: nextBreakdown.totalScore,
+          },
+          toastMsg:
+            deltaHours > 0
+              ? `+${deltaHours >= 1 ? `${deltaHours}h` : `${Math.round(deltaHours * 60)}m`} study logged (${nextStudy.toFixed(1)}h)`
+              : undefined,
+        };
+      }, 350);
+    },
+    [queueRoutineMutation]
+  );
+
+  const handleLogWakeUp = useCallback(
+    (timeStr?: string) => {
+      triggerHaptic('medium');
+
+      let wakeTime = timeStr;
+      if (!wakeTime) {
+        const now = new Date();
+        const h = String(now.getHours()).padStart(2, '0');
+        const m = String(now.getMinutes()).padStart(2, '0');
+        wakeTime = `${h}:${m}`;
+      }
+
+      queueRoutineMutation((prev) => {
+        const nextBreakdown = calcScoreBreakdown(
+          wakeTime,
+          prev.waterIntake ?? 0,
+          prev.studyHours ?? 0,
+          latestGoalsRef.current
+        );
+
+        return {
+          next: {
+            ...prev,
+            wakeUpTime: wakeTime,
+            score: nextBreakdown.totalScore,
+          },
+          toastMsg: `Wake-up logged at ${formatWakeTimeDisplay(wakeTime)}`,
+        };
+      }, 0);
+    },
+    [queueRoutineMutation]
+  );
+
+  const handleResetWakeUp = useCallback(() => {
+    triggerHaptic('medium');
+
+    queueRoutineMutation((prev) => {
+      const nextBreakdown = calcScoreBreakdown(
+        undefined,
+        prev.waterIntake ?? 0,
+        prev.studyHours ?? 0,
+        latestGoalsRef.current
+      );
+
+      return {
+        next: {
+          ...prev,
+          wakeUpTime: null,
+          score: nextBreakdown.totalScore,
+        },
+        toastMsg: 'Wake-up entry reset',
+      };
+    }, 0);
+  }, [queueRoutineMutation]);
+
+  const handleToggleHabit = useCallback(
+    (activityId: string, currentVal: boolean) => {
+      triggerHaptic(!currentVal ? 'medium' : 'light');
+
+      queueRoutineMutation((prev) => {
+        const baseActs =
+          prev.activities && prev.activities.length > 0 ? prev.activities : displayActivities;
+        const updatedActivities = baseActs.map((act) =>
+          act.activityId === activityId ? { ...act, value: !currentVal } : act
+        );
+
+        const nextBreakdown = calcScoreBreakdown(
+          prev.wakeUpTime,
+          prev.waterIntake ?? 0,
+          prev.studyHours ?? 0,
+          latestGoalsRef.current
+        );
+
+        return {
+          next: {
+            ...prev,
+            activities: updatedActivities,
+            score: nextBreakdown.totalScore,
+          },
+        };
+      }, 350);
+    },
+    [queueRoutineMutation, displayActivities]
+  );
+
+  return {
+    user,
+    activeDate,
+    routine,
+    goals,
+    loading,
+    refreshing,
+    toast,
+    setToast,
+    onRefresh,
+    breakdown,
+    sortedActivities,
+    totalHabits,
+    completedHabits,
+    handleQuickAddWater,
+    handleQuickAddStudy,
+    handleLogWakeUp,
+    handleResetWakeUp,
+    handleToggleHabit,
+  };
+}

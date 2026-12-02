@@ -7,18 +7,15 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
 import {
-  Badge,
   Button,
   HStack,
   IconButton,
-  ProgressBar,
   ScaledText as Text,
   TimeWheelColumn,
 } from '@/components/ui';
@@ -37,7 +34,7 @@ export interface WakePickerModalProps {
   targetWakeUp?: string;
 }
 
-const ITEM_HEIGHT = 40;
+const ITEM_HEIGHT = 44;
 const VISIBLE_ROWS = 3;
 const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
 const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -91,12 +88,12 @@ function WakePickerModalContent({
 
   const availableWidth = Math.max(260, screenWidth - insets.left - insets.right);
   const isSmallPhone = availableWidth < 360;
-  const isLargePhone = availableWidth >= 430 && availableWidth < 768;
   const isTablet = availableWidth >= 768;
 
-  const sheetMaxWidth = isTablet ? 520 : isLargePhone ? 460 : 440;
-  const hourMinWidth = isSmallPhone ? 60 : isTablet ? 90 : 78;
-  const periodWidth = isSmallPhone ? 52 : isTablet ? 76 : 68;
+  const sheetMaxWidth = isTablet ? 480 : 440;
+  const horizontalPad = isSmallPhone ? 16 : 20;
+  const hourMinWidth = isSmallPhone ? 64 : isTablet ? 88 : 76;
+  const periodWidth = isSmallPhone ? 56 : isTablet ? 74 : 66;
 
   const [totalMinutes, setTotalMinutes] = useState<number>(() =>
     getInitialPickerMinutes(currentWakeUpTime, targetWakeUp)
@@ -130,34 +127,41 @@ function WakePickerModalContent({
     return 0;
   }, [totalMinutes, targetMinutes]);
 
-  const statusText = useMemo(() => {
+  const statusLabel = useMemo(() => {
     if (diffMinutes <= 0) {
       return diffMinutes === 0
-        ? 'On time · full 30 pts'
-        : `${Math.abs(diffMinutes)}m early · full 30 pts`;
+        ? `On time · ${previewWakePoints} pts`
+        : `${Math.abs(diffMinutes)}m early · ${previewWakePoints} pts`;
     }
     const h = Math.floor(diffMinutes / 60);
     const m = diffMinutes % 60;
-    if (h > 0 && m > 0) return `${h}h ${m}m after goal`;
-    if (h > 0) return `${h}h after goal`;
-    return `${m}m after goal`;
-  }, [diffMinutes]);
+    const lateStr =
+      h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+    return `${lateStr} late · ${previewWakePoints} pts`;
+  }, [diffMinutes, previewWakePoints]);
 
   const isDark = theme.isDark;
   const isOnTime = previewWakePoints >= 30;
-  const accentColor = isDark ? PrimitiveTokens.color.fern.accent : PrimitiveTokens.color.forest[600];
-  const heroBorder = isDark ? PrimitiveTokens.color.forest.heroBorder : theme.colors.border;
-  const heroGradient: [string, string] = isDark
-    ? [PrimitiveTokens.color.forest.heroStart, PrimitiveTokens.color.forest.card]
-    : [PrimitiveTokens.color.fern[50], theme.colors.surface];
-  const lineColor = theme.colors.border;
-  const scoreAccent = isOnTime
-    ? accentColor
+  const statusColor = isOnTime
+    ? theme.colors.success
     : previewWakePoints > 0
       ? isDark
         ? PrimitiveTokens.color.amber[400]
         : PrimitiveTokens.color.amber[600]
       : theme.colors.error;
+
+  const quickActions = [
+    { label: '-5m', onPress: () => adjustMinutes(-5) },
+    { label: '+5m', onPress: () => adjustMinutes(5) },
+    { label: 'Goal', onPress: () => setTotalMinutes(targetMinutes) },
+    {
+      label: 'Now',
+      onPress: () => {
+        const now = new Date();
+        setTotalMinutes(now.getHours() * 60 + now.getMinutes());
+      },
+    },
+  ];
 
   return (
     <View style={styles.overlay}>
@@ -167,21 +171,20 @@ function WakePickerModalContent({
           styles.sheet,
           {
             maxWidth: sheetMaxWidth,
-            maxHeight: screenHeight * 0.9,
+            maxHeight: screenHeight * 0.88,
             backgroundColor: theme.colors.background,
-            borderColor: lineColor,
-            paddingLeft: Math.max(insets.left, isSmallPhone ? 12 : 16),
-            paddingRight: Math.max(insets.right, isSmallPhone ? 12 : 16),
-            paddingBottom: Math.max(insets.bottom, 16),
+            borderColor: theme.colors.border,
+            paddingHorizontal: horizontalPad,
+            paddingBottom: Math.max(insets.bottom + 8, 20),
           },
         ]}>
-        {/* Handle */}
+        {/* Drag Handle */}
         <View style={styles.handleWrap}>
-          <View style={[styles.handle, { backgroundColor: lineColor }]} />
+          <View style={[styles.handle, { backgroundColor: theme.colors.border }]} />
         </View>
 
-        {/* Header (matches Set Alarm header) */}
-        <HStack justify="space-between" align="center" style={styles.header}>
+        {/* Clean Header */}
+        <View style={styles.header}>
           <IconButton
             onPress={onClose}
             variant="outline"
@@ -189,212 +192,139 @@ function WakePickerModalContent({
             shape="circle"
             haptic={false}
             style={{
-              width: 44,
-              height: 44,
+              width: 40,
+              height: 40,
               backgroundColor: theme.colors.surface,
-              borderColor: lineColor,
+              borderColor: theme.colors.border,
             }}
             accessibilityLabel="Close wake-up picker"
-            icon={<Ionicons name="close" size={20} color={theme.colors.text} />}
+            icon={<Ionicons name="close" size={18} color={theme.colors.text} />}
           />
 
-          <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
-            {currentWakeUpTime ? 'Edit Wake-up' : 'Log Wake-up'}
-          </Text>
+          <View style={styles.headerCenter}>
+            <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
+              {currentWakeUpTime ? 'Edit Wake-up' : 'Log Wake-up'}
+            </Text>
+            <Text style={[styles.headerSub, { color: theme.colors.textMuted }]}>
+              Goal {formatWakeTimeDisplay(targetWakeUp)}
+            </Text>
+          </View>
 
-          <View style={styles.headerSpacer} />
-        </HStack>
+          <View style={styles.headerRight}>
+            {currentWakeUpTime && onReset ? (
+              <Pressable
+                onPress={() => {
+                  onReset();
+                  onClose();
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Remove wake-up entry"
+                style={({ pressed }) => [pressed && { opacity: 0.65 }]}>
+                <Text style={[styles.clearText, { color: theme.colors.error }]}>Clear</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
 
         <ScrollView
           showsVerticalScrollIndicator={false}
           bounces={false}
           keyboardShouldPersistTaps="handled">
-        {/* Hero Wheel Card (matches Set Alarm LinearGradient card) */}
-        <LinearGradient
-          colors={heroGradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.heroCard, { borderColor: heroBorder }]}>
-          <HStack justify="space-between" align="center" style={styles.heroTopRow}>
-            <Text style={[styles.heroEyebrow, { color: accentColor }]}>WAKE-UP TIME</Text>
-            <Badge
-              label={`Goal ${formatWakeTimeDisplay(targetWakeUp)}`}
-              variant="neutral"
-              size="sm"
-              style={{ alignSelf: 'center' }}
-            />
-          </HStack>
-
-          <View style={styles.wheelWrap}>
-            <View
-              pointerEvents="none"
-              style={[
-                styles.selectionBand,
-                {
-                  backgroundColor: isDark
-                    ? 'rgba(74, 222, 128, 0.12)'
-                    : 'rgba(19, 107, 71, 0.10)',
-                  borderColor: heroBorder,
-                },
-              ]}
-            />
-            <TimeWheelColumn
-              items={HOURS_12}
-              selectedIndex={hour12 - 1}
-              onSelectIndex={(idx) =>
-                setTimeParts(idx + 1, minuteVal, periodVal as 'AM' | 'PM')
-              }
-              width={hourMinWidth}
-              visibleRows={VISIBLE_ROWS}
-              itemHeight={ITEM_HEIGHT}
-              circular
-              mutedColor={theme.colors.textMuted}
-              selectedColor={theme.colors.text}
-              accessibilityLabel="Hour"
-            />
-            <Text style={[styles.colon, { color: accentColor }]}>:</Text>
-            <TimeWheelColumn
-              items={MINUTES_60}
-              selectedIndex={minuteVal}
-              onSelectIndex={(idx) => setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')}
-              width={hourMinWidth}
-              visibleRows={VISIBLE_ROWS}
-              itemHeight={ITEM_HEIGHT}
-              circular
-              mutedColor={theme.colors.textMuted}
-              selectedColor={theme.colors.text}
-              accessibilityLabel="Minute"
-            />
-            <TimeWheelColumn
-              items={PERIODS}
-              selectedIndex={periodVal === 'PM' ? 1 : 0}
-              onSelectIndex={(idx) =>
-                setTimeParts(hour12, minuteVal, idx === 1 ? 'PM' : 'AM')
-              }
-              width={periodWidth}
-              visibleRows={VISIBLE_ROWS}
-              itemHeight={ITEM_HEIGHT}
-              isPeriod
-              mutedColor={theme.colors.textMuted}
-              selectedColor={theme.colors.text}
-              accessibilityLabel="AM or PM"
-            />
-          </View>
-
-          {/* Points Summary Footer inside Hero Card */}
-          <View style={[styles.summaryBox, { borderTopColor: lineColor }]}>
-            <HStack justify="space-between" align="center" gap={8}>
-              <Text
+          {/* Clean Wheel Card */}
+          <View
+            style={[
+              styles.wheelCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}>
+            <View style={styles.wheelWrap}>
+              <View
+                pointerEvents="none"
                 style={[
-                  styles.summaryTime,
+                  styles.selectionBand,
                   {
-                    color: theme.colors.text,
-                    fontSize: isSmallPhone ? 12.5 : isTablet ? 14.5 : 13.5,
+                    backgroundColor: theme.colors.surfaceAlt,
+                    borderColor: theme.colors.borderSubtle,
                   },
                 ]}
-                numberOfLines={1}>
-                {formatted12h}{' '}
-                <Text style={[styles.summaryMeta, { color: scoreAccent }]}>
-                  ({statusText})
-                </Text>
-              </Text>
-              <Text
-                style={[
-                  styles.scoreText,
-                  {
-                    color: scoreAccent,
-                    fontSize: isSmallPhone ? 12.5 : isTablet ? 14.5 : 13.5,
-                  },
-                ]}>
-                {previewWakePoints}/30 pts
-              </Text>
+              />
+              <TimeWheelColumn
+                items={HOURS_12}
+                selectedIndex={hour12 - 1}
+                onSelectIndex={(idx) =>
+                  setTimeParts(idx + 1, minuteVal, periodVal as 'AM' | 'PM')
+                }
+                width={hourMinWidth}
+                visibleRows={VISIBLE_ROWS}
+                itemHeight={ITEM_HEIGHT}
+                circular
+                mutedColor={theme.colors.textMuted}
+                selectedColor={theme.colors.text}
+                accessibilityLabel="Hour"
+              />
+              <Text style={[styles.colon, { color: theme.colors.textMuted }]}>:</Text>
+              <TimeWheelColumn
+                items={MINUTES_60}
+                selectedIndex={minuteVal}
+                onSelectIndex={(idx) => setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')}
+                width={hourMinWidth}
+                visibleRows={VISIBLE_ROWS}
+                itemHeight={ITEM_HEIGHT}
+                circular
+                mutedColor={theme.colors.textMuted}
+                selectedColor={theme.colors.text}
+                accessibilityLabel="Minute"
+              />
+              <TimeWheelColumn
+                items={PERIODS}
+                selectedIndex={periodVal === 'PM' ? 1 : 0}
+                onSelectIndex={(idx) =>
+                  setTimeParts(hour12, minuteVal, idx === 1 ? 'PM' : 'AM')
+                }
+                width={periodWidth}
+                visibleRows={VISIBLE_ROWS}
+                itemHeight={ITEM_HEIGHT}
+                isPeriod
+                mutedColor={theme.colors.textMuted}
+                selectedColor={theme.colors.text}
+                accessibilityLabel="AM or PM"
+              />
+            </View>
+
+            {/* Single subtle status line */}
+            <HStack align="center" justify="center" gap={6} style={styles.statusRow}>
+              <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+              <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
             </HStack>
-            <ProgressBar
-              progress={previewWakePoints / 30}
-              height={4}
-              color={scoreAccent}
-              trackColor={isDark ? 'rgba(255, 255, 255, 0.10)' : theme.colors.border}
-            />
-          </View>
-        </LinearGradient>
-
-        {/* Quick Adjust Row */}
-        <View style={styles.quickRow}>
-          <View style={styles.quickGroup}>
-            <Button
-              title="-5m"
-              onPress={() => adjustMinutes(-5)}
-              variant="outline"
-              size="sm"
-              pill
-              haptic={false}
-              style={styles.quickBtn}
-              textStyle={styles.quickBtnText}
-            />
-            <Button
-              title="+5m"
-              onPress={() => adjustMinutes(5)}
-              variant="outline"
-              size="sm"
-              pill
-              haptic={false}
-              style={styles.quickBtn}
-              textStyle={styles.quickBtnText}
-            />
           </View>
 
-          <View style={styles.quickGroup}>
-            <Button
-              title="Goal time"
-              onPress={() => setTotalMinutes(targetMinutes)}
-              variant="outline"
-              size="sm"
-              pill
-              haptic={false}
-              style={styles.quickBtn}
-              textStyle={styles.quickBtnText}
-            />
-            <Button
-              title="Just now"
-              onPress={() => {
-                const now = new Date();
-                setTotalMinutes(now.getHours() * 60 + now.getMinutes());
-              }}
-              variant="secondary"
-              size="sm"
-              pill
-              haptic={false}
-              style={styles.quickBtn}
-              textStyle={styles.quickBtnText}
-            />
-          </View>
-        </View>
+          {/* Balanced 4-pill quick adjustments */}
+          <HStack gap={8} style={styles.quickRow}>
+            {quickActions.map((item) => (
+              <Pressable
+                key={item.label}
+                onPress={item.onPress}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
+                  },
+                  pressed && { opacity: 0.7 },
+                ]}>
+                <Text style={[styles.quickChipText, { color: theme.colors.text }]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </HStack>
 
-        {/* Footer Actions */}
-        <View
-          style={[
-            styles.footerRow,
-            {
-              justifyContent:
-                currentWakeUpTime && onReset ? 'space-between' : 'center',
-            },
-          ]}>
-          {currentWakeUpTime && onReset && (
-            <Button
-              title="Remove"
-              onPress={() => {
-                onReset();
-                onClose();
-              }}
-              variant="ghost"
-              size="md"
-              pill
-              haptic={false}
-              style={styles.removeBtn}
-              textStyle={{ color: theme.colors.error }}
-            />
-          )}
-
+          {/* Full-width Primary Save CTA */}
           <Button
             title={`Save · ${formatted12h}`}
             onPress={() => {
@@ -402,15 +332,12 @@ function WakePickerModalContent({
               onClose();
             }}
             variant="primary"
-            size="md"
-            pill
+            size="lg"
+            fullWidth
             haptic={false}
-            style={[
-              styles.saveBtn,
-              !(currentWakeUpTime && onReset) && styles.saveBtnCentered,
-            ]}
+            style={styles.saveBtn}
+            accessibilityLabel={`Save wake-up time ${formatted12h}`}
           />
-        </View>
         </ScrollView>
       </View>
     </View>
@@ -422,7 +349,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
@@ -436,39 +363,51 @@ const styles = StyleSheet.create({
   handleWrap: {
     alignItems: 'center',
     paddingTop: 10,
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
   handle: {
-    width: 38,
+    width: 36,
     height: 4,
     borderRadius: 2,
   },
   header: {
-    minHeight: 52,
-    marginBottom: PrimitiveTokens.space[2],
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    marginBottom: PrimitiveTokens.space[3],
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontSize: 18,
+    fontSize: 17,
+    lineHeight: 22,
     includeFontPadding: false,
   },
-  headerSpacer: {
-    width: 44,
+  headerSub: {
+    fontFamily: PrimitiveTokens.font.family.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
   },
-  heroCard: {
+  headerRight: {
+    minWidth: 40,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  clearText: {
+    fontFamily: PrimitiveTokens.font.family.semibold,
+    fontSize: 14,
+  },
+  wheelCard: {
     borderWidth: 1,
     borderRadius: PrimitiveTokens.radius['2xl'],
-    padding: PrimitiveTokens.space[4],
-  },
-  heroTopRow: {
-    marginBottom: PrimitiveTokens.space[2],
-  },
-  heroEyebrow: {
-    fontFamily: PrimitiveTokens.font.family.semibold,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 1.2,
-    includeFontPadding: false,
+    paddingVertical: PrimitiveTokens.space[4],
+    paddingHorizontal: PrimitiveTokens.space[3],
   },
   wheelWrap: {
     height: ITEM_HEIGHT * VISIBLE_ROWS,
@@ -476,79 +415,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: PrimitiveTokens.space[2],
-    marginVertical: PrimitiveTokens.space[1],
     position: 'relative',
   },
   selectionBand: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: 4,
+    right: 4,
     top: ITEM_HEIGHT,
     height: ITEM_HEIGHT,
-    borderRadius: PrimitiveTokens.radius.md,
+    borderRadius: PrimitiveTokens.radius.lg,
     borderWidth: 1,
   },
   colon: {
     fontFamily: PrimitiveTokens.font.family.bold,
-    fontSize: 28,
-    lineHeight: 32,
+    fontSize: 26,
+    lineHeight: 30,
     marginHorizontal: 2,
     includeFontPadding: false,
     textAlignVertical: 'center',
   },
-  summaryBox: {
+  statusRow: {
     marginTop: PrimitiveTokens.space[3],
-    paddingTop: PrimitiveTokens.space[3],
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: PrimitiveTokens.space[2],
   },
-  summaryTime: {
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusText: {
     fontFamily: PrimitiveTokens.font.family.semibold,
-    fontSize: 13.5,
-    flexShrink: 1,
-    includeFontPadding: false,
-  },
-  summaryMeta: {
-    fontFamily: PrimitiveTokens.font.family.bold,
-  },
-  scoreText: {
-    fontFamily: PrimitiveTokens.font.family.bold,
-    fontSize: 13.5,
+    fontSize: 13,
+    lineHeight: 18,
     includeFontPadding: false,
   },
   quickRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
     marginTop: PrimitiveTokens.space[3],
   },
-  quickGroup: {
-    flexDirection: 'row',
+  quickChip: {
+    flex: 1,
+    height: 38,
+    borderRadius: PrimitiveTokens.radius.full,
+    borderWidth: 1,
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
   },
-  quickBtn: {
-    height: 34,
-    paddingHorizontal: 13,
-  },
-  quickBtnText: {
-    fontSize: 12.5,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[3],
-    marginTop: PrimitiveTokens.space[4],
-  },
-  removeBtn: {
-    paddingHorizontal: PrimitiveTokens.space[3],
+  quickChipText: {
+    fontFamily: PrimitiveTokens.font.family.semibold,
+    fontSize: 13,
+    includeFontPadding: false,
   },
   saveBtn: {
-    flex: 1,
-  },
-  saveBtnCentered: {
-    maxWidth: 260,
+    marginTop: PrimitiveTokens.space[4],
+    height: 52,
+    borderRadius: PrimitiveTokens.radius.lg,
   },
 });

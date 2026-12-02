@@ -22,7 +22,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
+import * as Updates from 'expo-updates';
 
 import {
   AmbientAtmosphere,
@@ -38,6 +40,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { authService } from '@/services/auth';
 import { alarmScheduler } from '@/services/alarmScheduler';
 import { routineService } from '@/services/routine';
+import { applyOtaUpdate, checkAndFetchOtaUpdate } from '@/utils/appUpdates';
 import {
   PrimitiveTokens,
   SemanticDarkTokens,
@@ -100,6 +103,9 @@ export default function ProfileScreen() {
 
   const [loggingOut, setLoggingOut] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const { isUpdatePending } = Updates.useUpdates();
+  const appVersion = Constants.expoConfig?.version || '1.0.4';
   const [toast, setToast] = useState<{
     visible: boolean;
     title?: string;
@@ -543,6 +549,61 @@ export default function ProfileScreen() {
     } finally {
       if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
         setSavingPassword(false);
+      }
+    }
+  };
+
+  const handleAppUpdateAction = async () => {
+    triggerHaptic('light');
+    if (isUpdatePending) {
+      const restarted = await applyOtaUpdate();
+      if (!restarted && isMountedRef.current) {
+        setToast({
+          visible: true,
+          title: 'Restart Failed',
+          type: 'error',
+          message: 'Please close and reopen the app to apply the update.',
+        });
+      }
+      return;
+    }
+
+    setCheckingUpdate(true);
+    try {
+      const status = await checkAndFetchOtaUpdate();
+      if (!isMountedRef.current) return;
+      if (status === 'downloaded') {
+        setToast({
+          visible: true,
+          title: 'Update Ready',
+          type: 'success',
+          message: 'Tap Restart to apply the latest version.',
+        });
+      } else if (status === 'up-to-date') {
+        setToast({
+          visible: true,
+          title: 'Up to Date',
+          type: 'info',
+          message: `You are running the latest version (v${appVersion}).`,
+        });
+      } else if (status === 'unsupported') {
+        setToast({
+          visible: true,
+          title: 'Dev Mode',
+          type: 'info',
+          message: 'Over-the-air updates only run in release builds.',
+        });
+      } else {
+        setToast({
+          visible: true,
+          title: 'Check Failed',
+          type: 'error',
+          message: 'Could not check for updates. Check your connection.',
+        });
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setCheckingUpdate(false);
       }
     }
   };
@@ -1346,9 +1407,23 @@ export default function ProfileScreen() {
                 Routine Sathy
               </Text>
               <Text style={[styles.appVersion, { color: theme.colors.textSecondary }]}>
-                Version 1.0.3 • Circadian Architecture
+                Version {appVersion} • Circadian Architecture
               </Text>
             </View>
+            <Button
+              title={isUpdatePending ? 'Restart' : 'Check update'}
+              onPress={handleAppUpdateAction}
+              loading={checkingUpdate}
+              variant={isUpdatePending ? 'primary' : 'outline'}
+              size="sm"
+              pill
+              haptic={false}
+              style={{ height: 32, paddingHorizontal: 12 }}
+              textStyle={{ fontSize: 12 }}
+              accessibilityLabel={
+                isUpdatePending ? 'Restart app to apply update' : 'Check for app updates'
+              }
+            />
           </View>
         </Card>
 

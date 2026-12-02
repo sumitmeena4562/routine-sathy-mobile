@@ -10,140 +10,50 @@ import React, {
 } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { CircadianAlarmConfig, DEFAULT_ALARM_CONFIG } from '../types/alarm';
-import { RoutineActivity, RoutineData, SaveRoutineInput } from '../types/routine';
 import { alarmScheduler, type AlarmNotificationData } from '../services/alarmScheduler';
 import { alarmAudio } from '../services/alarmAudio';
 import { getAlarmCountdown, getNextAlarmDate } from '../utils/circadianAlarm';
-import { routineService, getTodayDateString } from '@/services/routine';
-import { getVerifiedSession, offlineQueue } from '@/utils/offlineQueue';
-import { Storage } from '@/utils/storage';
+import { getTodayDateString } from '@/services/routine';
+import { getVerifiedSession } from '@/utils/offlineQueue';
 import { useAuth } from '@/context/AuthContext';
 
-export type AlarmRoutineSyncStatus =
-  | 'idle'
-  | 'synced'
-  | 'offline_queued'
-  | 'offline_quarantined'
-  | 'save_failed';
+export type AlarmSyncIssue =
+  | 'permission_denied'
+  | 'exact_alarm_denied'
+  | 'schedule_failed'
+  | null;
 
 interface AlarmContextType {
   config: CircadianAlarmConfig;
   updateConfig: (updates: Partial<CircadianAlarmConfig>) => Promise<void>;
   toggleAlarm: (enabled: boolean) => Promise<void>;
   isRinging: boolean;
-  dismissAlarm: (opts?: { waterLogged?: number }) => Promise<void>;
+  dismissAlarm: () => Promise<void>;
   snoozeAlarm: (minutes?: number) => Promise<boolean>;
   triggerTestAlarm: () => Promise<void>;
   countdownText: string;
   snoozeCount: number;
   maxSnoozes: number;
-  lastRoutineSyncStatus: AlarmRoutineSyncStatus;
-  lastRoutineSyncError: string | null;
+  alarmSyncIssue: AlarmSyncIssue;
 }
 
 const AlarmContext = createContext<AlarmContextType | null>(null);
 
 const MAX_SNOOZES = 3;
 
-interface LocalRoutineFallback {
-  pending: Partial<RoutineData> | null;
-  cached: RoutineData | null;
-}
-
-function getRoutineCacheKey(userId: string, dateKey: string): string {
-  return `cached_routine_${userId}_${dateKey}`;
-}
-
 export function getDisabledDefaultAlarmConfig(): CircadianAlarmConfig {
   return { ...DEFAULT_ALARM_CONFIG, enabled: false };
 }
 
-export async function readOwnerRoutineFallback(
-  ownerUserId: string,
-  dateKey: string
-): Promise<LocalRoutineFallback> {
-  let pending: Partial<RoutineData> | null = null;
-  let cached: RoutineData | null = null;
-
-  try {
-    const pendingMap = await offlineQueue.getAllPendingRoutines(ownerUserId);
-    const entry = pendingMap[dateKey];
-    if (entry && entry.userId === ownerUserId && entry.data) {
-      pending = entry.data;
-    }
-  } catch {
-    pending = null;
-  }
-
-  try {
-    const rawCache = await Storage.getItem(getRoutineCacheKey(ownerUserId, dateKey));
-    if (rawCache) {
-      const parsed = JSON.parse(rawCache) as RoutineData;
-      if (parsed && (!parsed.user || parsed.user === ownerUserId)) {
-        cached = parsed;
-      }
-    }
-  } catch {
-    cached = null;
-  }
-
-  return { pending, cached };
-}
-
-export function mergeAlarmRoutineBase(
-  serverRoutine: RoutineData | null,
-  fetchSucceeded: boolean,
-  fallback: LocalRoutineFallback
-): Partial<RoutineData> | null {
-  if (fetchSucceeded && serverRoutine) {
-    if (!fallback.pending) return serverRoutine;
-    return {
-      ...serverRoutine,
-      ...fallback.pending,
-      activities: fallback.pending.activities || serverRoutine.activities,
-    };
-  }
-
-  if (fallback.cached && fallback.pending) {
-    return {
-      ...fallback.cached,
-      ...fallback.pending,
-      activities: fallback.pending.activities || fallback.cached.activities,
-    };
-  }
-
-  return fallback.pending || fallback.cached || null;
-}
-
-export function buildAlarmRoutinePayload(params: {
-  date: string;
-  baseRoutine: Partial<RoutineData> | null;
-  additionalWater: number;
-  alarmTime: string;
-}): SaveRoutineInput {
-  const { date, baseRoutine, additionalWater, alarmTime } = params;
-  const wakeUpTime = baseRoutine?.wakeUpTime || alarmTime;
-
-  const hasBaseWater = typeof baseRoutine?.waterIntake === 'number';
-  const computedWater = hasBaseWater
-    ? Math.round(((baseRoutine!.waterIntake as number) + additionalWater) * 100) / 100
-    : additionalWater > 0
-      ? Math.round(additionalWater * 100) / 100
-      : undefined;
-
-  const studyHours =
-    typeof baseRoutine?.studyHours === 'number' ? baseRoutine.studyHours : undefined;
-  const activities: RoutineActivity[] | undefined = Array.isArray(baseRoutine?.activities)
-    ? baseRoutine.activities
-    : undefined;
-
-  return {
-    date,
-    wakeUpTime,
-    ...(typeof computedWater === 'number' ? { waterIntake: computedWater } : {}),
-    ...(typeof studyHours === 'number' ? { studyHours } : {}),
-    ...(activities ? { activities } : {}),
-  };
+function isAlarmDismissedToday(
+  cfg: CircadianAlarmConfig,
+  dismissedRef: { date: string; time: string } | null
+): boolean {
+  const todayStr = getTodayDateString();
+  return (
+    (cfg.lastDismissedDate === todayStr && cfg.lastDismissedTime === cfg.time) ||
+    (dismissedRef?.date === todayStr && dismissedRef?.time === cfg.time)
+  );
 }
 
 export function AlarmProvider({ children }: { children: ReactNode }) {
@@ -156,9 +66,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   const [isRinging, setIsRinging] = useState(false);
   const [countdownText, setCountdownText] = useState('Alarm Off');
   const [snoozeCount, setSnoozeCount] = useState(0);
-  const [lastRoutineSyncStatus, setLastRoutineSyncStatus] =
-    useState<AlarmRoutineSyncStatus>('idle');
-  const [lastRoutineSyncError, setLastRoutineSyncError] = useState<string | null>(null);
+  const [alarmSyncIssue, setAlarmSyncIssue] = useState<AlarmSyncIssue>(null);
 
   // Synchronously reset visible alarm state before child render when user changes/logs out
   if (activeUserId !== prevUserId) {
@@ -168,8 +76,6 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     setIsRinging(false);
     setCountdownText('Alarm Off');
     setSnoozeCount(0);
-    setLastRoutineSyncStatus('idle');
-    setLastRoutineSyncError(null);
   }
 
   // Synchronous ownership, generation, timer, and dedup refs
@@ -187,6 +93,8 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   const activeDismissOpRef = useRef<string | null>(null);
   const dismissSeqRef = useRef<number>(0);
   const pendingNotificationOwnerRef = useRef<string | null>(null);
+  // Issue #1: track test-alarm so dismiss doesn't mark today's real alarm as dismissed
+  const isTestAlarmRef = useRef<boolean>(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -253,7 +161,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     isRingingRef.current = true;
     setIsRinging(true);
     try {
-      await alarmAudio.startRinging(configRef.current.sound || 'sunrise-forest', 0);
+      await alarmAudio.startRinging(
+        configRef.current.sound || 'sunrise-forest',
+        configRef.current.gradualRampMinutes ?? 0
+      );
     } catch {
       // Audio playback fallback
     }
@@ -409,11 +320,17 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     const expectedGen = authGenerationRef.current;
     const handleAppState = (state: AppStateStatus) => {
       if (state !== 'active' || !hasSameOwnerAndGeneration(activeUserId, expectedGen)) return;
+      // Issue #3: Don't re-trigger if still in snooze window
+      if (snoozedUntilRef.current && Date.now() < snoozedUntilRef.current) return;
       const todayStr = getTodayDateString();
       if (
         (config.lastDismissedDate === todayStr && config.lastDismissedTime === config.time) ||
         (lastDismissedRef.current?.date === todayStr && lastDismissedRef.current?.time === config.time)
       ) {
+        return;
+      }
+      const activeDays = config.days || [];
+      if (!activeDays.includes(new Date().getDay())) {
         return;
       }
       const [hourStr, minStr] = config.time.split(':');
@@ -454,7 +371,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
               activeConfigOwnerRef.current === payloadOwnerId &&
               hasSameOwnerAndGeneration(payloadOwnerId, expectedGen)
             ) {
-              triggerAlarm();
+              // Issue #2: guard against triggering if already dismissed today
+              if (!isAlarmDismissedToday(configRef.current, lastDismissedRef.current)) {
+                triggerAlarm();
+              }
             }
           })
           .catch(() => {});
@@ -497,7 +417,19 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       verified.token
     );
     if (!postSaveVerified || activeConfigOwnerRef.current !== ownerId) return;
-    await alarmScheduler.syncScheduledAlarms(updated, { ownerId, epoch: notifEpoch });
+    const syncResult = await alarmScheduler.syncScheduledAlarms(updated, {
+      ownerId,
+      epoch: notifEpoch,
+    });
+    if (syncResult.permissionDenied) {
+      setAlarmSyncIssue('permission_denied');
+    } else if (syncResult.exactAlarmDenied) {
+      setAlarmSyncIssue('exact_alarm_denied');
+    } else if (syncResult.error) {
+      setAlarmSyncIssue('schedule_failed');
+    } else {
+      setAlarmSyncIssue(null);
+    }
   }, [verifyActiveOwnerSession]);
 
   const toggleAlarm = useCallback(async (enabled: boolean) => {
@@ -510,7 +442,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     });
   }, [updateConfig]);
 
-  const dismissAlarm = useCallback(async (opts?: { waterLogged?: number }) => {
+  const dismissAlarm = useCallback(async () => {
     const ownerUserId = activeUserIdRef.current;
     const configOwnerId = activeConfigOwnerRef.current;
     const expectedGen = authGenerationRef.current;
@@ -533,6 +465,11 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         snoozeTimerRef.current = null;
       }
       await alarmAudio.stop().catch(() => {});
+
+      // Issue #1: if this was a test alarm, don't mark today's real alarm as dismissed
+      const wasTestAlarm = isTestAlarmRef.current;
+      isTestAlarmRef.current = false;
+      if (wasTestAlarm) return;
 
       if (
         !ownerUserId ||
@@ -572,113 +509,6 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         ownerId: ownerUserId,
         epoch: notifEpoch,
       });
-      const postSyncSession = await verifyActiveOwnerSession(
-        ownerUserId,
-        expectedGen,
-        initialSession.token
-      );
-      if (!postSyncSession) return;
-
-      // Auto-log wake-up time and water intake with strictly owner-bound credentials
-      let existing: RoutineData | null = null;
-      let fetchSucceeded = false;
-      try {
-        existing = await routineService.getTodayRoutine(todayStr, {
-          token: initialSession.token,
-          skipAuthRefresh: true,
-        });
-        fetchSucceeded = true;
-      } catch {
-        existing = null;
-        fetchSucceeded = false;
-      }
-
-      const postGetSession = await verifyActiveOwnerSession(
-        ownerUserId,
-        expectedGen,
-        initialSession.token
-      );
-      if (!postGetSession) return;
-
-      const localFallback = await readOwnerRoutineFallback(ownerUserId, todayStr);
-      const preSaveSession = await verifyActiveOwnerSession(
-        ownerUserId,
-        expectedGen,
-        initialSession.token
-      );
-      if (!preSaveSession) return;
-
-      const baseRoutine = mergeAlarmRoutineBase(existing, fetchSucceeded, localFallback);
-      const savePayload = buildAlarmRoutinePayload({
-        date: todayStr,
-        baseRoutine,
-        additionalWater: opts?.waterLogged || 0,
-        alarmTime: capturedConfig.time,
-      });
-
-      try {
-        const saved = await routineService.saveRoutine(savePayload, {
-          token: preSaveSession.token,
-          skipAuthRefresh: true,
-        });
-
-        const postRoutineSaveSession = await verifyActiveOwnerSession(
-          ownerUserId,
-          expectedGen,
-          initialSession.token
-        );
-        if (postRoutineSaveSession) {
-          setLastRoutineSyncStatus('synced');
-          setLastRoutineSyncError(null);
-          await Storage.setItem(
-            getRoutineCacheKey(ownerUserId, todayStr),
-            JSON.stringify(saved)
-          ).catch(() => {});
-        }
-      } catch (saveErr: unknown) {
-        // Re-verify active owner identity before offline queuing; never queue for logged-out/switched user
-        const postFailSession = await verifyActiveOwnerSession(
-          ownerUserId,
-          expectedGen,
-          initialSession.token
-        );
-        if (!postFailSession) {
-          return;
-        }
-
-        try {
-          const queueResult = await offlineQueue.queuePendingRoutine(
-            { ...savePayload, user: ownerUserId },
-            ownerUserId
-          );
-
-          if (!hasSameOwnerAndGeneration(ownerUserId, expectedGen)) {
-            return;
-          }
-
-          if (queueResult.status === 'queued') {
-            setLastRoutineSyncStatus('offline_queued');
-            setLastRoutineSyncError(null);
-          } else {
-            const reasonMsg = `Offline routine quarantined (${queueResult.reason || 'unverified'}).`;
-            console.error('❌ [ALARM] Dismissed routine quarantined instead of queued:', reasonMsg);
-            setLastRoutineSyncStatus('offline_quarantined');
-            setLastRoutineSyncError(reasonMsg);
-          }
-        } catch (queueErr: unknown) {
-          const errMessage =
-            queueErr instanceof Error
-              ? queueErr.message
-              : saveErr instanceof Error
-                ? saveErr.message
-                : 'Offline queue storage write failed.';
-          console.error('❌ [ALARM] Failed to preserve dismissed routine in offline queue:', queueErr);
-          if (hasSameOwnerAndGeneration(ownerUserId, expectedGen)) {
-            setLastRoutineSyncStatus('save_failed');
-            setLastRoutineSyncError(errMessage);
-          }
-        }
-      }
     } finally {
       if (activeDismissOpRef.current === dismissOpId) {
         activeDismissOpRef.current = null;
@@ -707,7 +537,10 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
-    const snoozeDuration = minutes || currentConfig.snoozeMinutes || 5;
+    const snoozeDuration = minutes ?? currentConfig.snoozeMinutes ?? 5;
+    if (snoozeDuration <= 0) {
+      return false;
+    }
     snoozedUntilRef.current = Date.now() + snoozeDuration * 60 * 1000;
     await alarmScheduler.scheduleSnooze(snoozeDuration, currentConfig, {
       ownerId,
@@ -746,10 +579,15 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     const ownerId = activeUserIdRef.current;
     if (!ownerId || activeConfigOwnerRef.current !== ownerId) return;
     const expectedGen = authGenerationRef.current;
+    // Issue #1: mark as test so dismiss doesn't write lastDismissedDate
+    isTestAlarmRef.current = true;
     isRingingRef.current = true;
     setIsRinging(true);
     try {
-      await alarmAudio.startRinging(configRef.current.sound, 0);
+      await alarmAudio.startRinging(
+        configRef.current.sound,
+        configRef.current.gradualRampMinutes ?? 0
+      );
     } catch {
       // Audio playback fallback
     }
@@ -771,8 +609,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         countdownText,
         snoozeCount,
         maxSnoozes: MAX_SNOOZES,
-        lastRoutineSyncStatus,
-        lastRoutineSyncError,
+        alarmSyncIssue,
       }}
     >
       {children}

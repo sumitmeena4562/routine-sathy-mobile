@@ -4,11 +4,11 @@ import {
   Pressable,
   StyleProp,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
+import { ScaledText as Text } from './Text';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -18,7 +18,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -27,7 +26,6 @@ import {
   PrimitiveTokens,
   TypographyScale,
 } from '@/theme/tokens.generated';
-import { triggerHaptic } from '@/utils/haptics';
 
 export type TabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
@@ -39,9 +37,8 @@ export type FloatingTabBarProps = TabBarProps & {
   capsuleWidth?: number;
 };
 
-const CAPSULE_HEIGHT = 58;
-const CAPSULE_PAD_H = 6;
-const CAPSULE_PAD_V = 6;
+const CAPSULE_HEIGHT = 52;
+const CAPSULE_PAD_H = 4;
 
 function getDefaultIconName(
   routeName: string,
@@ -67,6 +64,9 @@ interface TabItemProps {
   onLongPress: () => void;
   activeColor: string;
   inactiveColor: string;
+  iconSize: number;
+  labelFontSize: number;
+  itemGap: number;
 }
 
 function TabItem({
@@ -77,6 +77,9 @@ function TabItem({
   onLongPress,
   activeColor,
   inactiveColor,
+  iconSize,
+  labelFontSize,
+  itemGap,
 }: TabItemProps) {
   const iconScale = useSharedValue(1);
 
@@ -123,28 +126,31 @@ function TabItem({
           opacity: pressed ? 0.85 : 1,
         },
       ]}>
-      <View style={styles.tabItemInner}>
+      <View style={[styles.tabItemInner, { gap: itemGap }]}>
         <Animated.View style={animatedIconStyle}>
           {options.tabBarIcon ? (
             options.tabBarIcon({
               focused: isFocused,
               color,
-              size: 19,
+              size: iconSize,
             })
           ) : (
-            <Ionicons name={iconName} size={19} color={color} />
+            <Ionicons name={iconName} size={iconSize} color={color} />
           )}
         </Animated.View>
         <Text
+          maxFontSizeMultiplier={1.2}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
           style={[
             styles.tabLabel,
             {
               color,
+              fontSize: labelFontSize,
               fontFamily: isFocused
-                ? 'PlusJakartaSans_700Bold'
-                : TypographyScale.caption.fontFamily,
-              fontWeight: isFocused ? '700' : '500',
-              opacity: isFocused ? 1 : 0.76,
+                ? PrimitiveTokens.font.family.bold
+                : PrimitiveTokens.font.family.semibold,
+              opacity: isFocused ? 1 : 0.92,
             },
           ]}
           numberOfLines={1}>
@@ -168,12 +174,35 @@ export function FloatingTabBar({
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
 
-  const isTablet = windowWidth >= 768;
+  const availableWidth = Math.max(260, windowWidth - insets.left - insets.right);
+  const isSmallPhone = availableWidth < 360;
+  const isLargePhone = availableWidth >= 430 && availableWidth < 768;
+  const isTablet = availableWidth >= 768;
+
+  const capsuleHeight = isSmallPhone ? 48 : isTablet ? 58 : isLargePhone ? 54 : CAPSULE_HEIGHT;
+  const capsulePad = isTablet || isLargePhone ? 5 : CAPSULE_PAD_H;
+  const iconSize = isSmallPhone ? 15 : isTablet ? 19 : isLargePhone ? 18 : 17;
+  const labelFontSize = isSmallPhone
+    ? 11
+    : isTablet
+      ? 13
+      : isLargePhone
+        ? 12.5
+        : TypographyScale.caption.fontSize;
+  const itemGap = isSmallPhone ? 4 : isTablet ? 8 : 6;
+
   const capsuleWidth =
-    customCapsuleWidth ?? (isTablet ? 420 : Math.min(windowWidth - 32, 380));
+    customCapsuleWidth ??
+    (isTablet
+      ? Math.min(availableWidth - 64, 420)
+      : isLargePhone
+        ? Math.min(availableWidth - 40, 388)
+        : isSmallPhone
+          ? Math.max(260, availableWidth - 24)
+          : Math.min(availableWidth - 36, 356));
 
   // Total horizontal space available for tabs inside the capsule
-  const innerWidth = Math.max(0, capsuleWidth - CAPSULE_PAD_H * 2);
+  const innerWidth = Math.max(0, capsuleWidth - capsulePad * 2);
   const routeCount = Math.max(state.routes.length, 1);
   const tabWidth = innerWidth / routeCount;
 
@@ -195,20 +224,20 @@ export function FloatingTabBar({
     Math.max(insets.bottom, 10) + (Platform.OS === 'ios' ? 6 : 10);
 
   const activeIconColor = theme.isDark
-    ? PrimitiveTokens.color.fern[300]
+    ? PrimitiveTokens.color.fern.accent
     : PrimitiveTokens.color.forest[700];
 
   const inactiveIconColor = theme.isDark
-    ? 'rgba(207, 227, 214, 0.55)'
-    : theme.colors.textMuted;
+    ? 'rgba(242, 248, 244, 0.78)'
+    : theme.colors.textSecondary;
 
   const activeBg = theme.isDark
-    ? 'rgba(30, 158, 90, 0.22)'
-    : '#E3F3E9';
+    ? 'rgba(74, 222, 128, 0.18)'
+    : PrimitiveTokens.color.fern[50];
 
   const activeBorder = theme.isDark
-    ? 'rgba(91, 219, 139, 0.35)'
-    : PrimitiveTokens.color.fern[200];
+    ? 'rgba(74, 222, 128, 0.45)'
+    : PrimitiveTokens.color.fern[300];
 
   const pillAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
@@ -225,7 +254,15 @@ export function FloatingTabBar({
 
   return (
     <View
-      style={[styles.floatingWrapper, { bottom: bottomOffset }, style]}
+      style={[
+        styles.floatingWrapper,
+        {
+          bottom: bottomOffset,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+        style,
+      ]}
       pointerEvents="box-none">
       <View
         style={[
@@ -233,39 +270,24 @@ export function FloatingTabBar({
           webBackdropStyle,
           {
             width: capsuleWidth,
+            height: capsuleHeight,
             backgroundColor: theme.isDark
-              ? 'rgba(7, 38, 27, 0.92)'
-              : 'rgba(255, 255, 255, 0.95)',
+              ? 'rgba(20, 49, 37, 0.97)'
+              : 'rgba(255, 255, 255, 0.98)',
             borderColor: theme.isDark
-              ? 'rgba(207, 227, 214, 0.16)'
-              : 'rgba(223, 231, 225, 0.90)',
-            shadowOpacity: theme.isDark ? 0.38 : 0.09,
+              ? 'rgba(91, 219, 139, 0.28)'
+              : 'rgba(19, 107, 71, 0.16)',
+            shadowOpacity: theme.isDark ? 0.48 : 0.14,
           },
         ]}>
-        {/* Native Blur Layer */}
-        {Platform.OS !== 'web' && (
+        {/* Native Blur Layer (iOS) */}
+        {Platform.OS === 'ios' && (
           <BlurView
-            intensity={Platform.OS === 'ios' ? 28 : 16}
+            intensity={28}
             tint={theme.isDark ? 'dark' : 'light'}
             style={StyleSheet.absoluteFill}
           />
         )}
-
-        {/* Specular Top Rim Reflection Line */}
-        <LinearGradient
-          colors={[
-            theme.isDark
-              ? 'rgba(255, 255, 255, 0.22)'
-              : 'rgba(255, 255, 255, 0.85)',
-            theme.isDark
-              ? 'rgba(255, 255, 255, 0.04)'
-              : 'rgba(255, 255, 255, 0.15)',
-            'transparent',
-          ]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={styles.specularRim}
-        />
 
         {/* Sliding Active Pill Background (Reanimated 120fps Glide) */}
         <Animated.View
@@ -273,9 +295,9 @@ export function FloatingTabBar({
           style={[
             styles.pillIndicator,
             {
-              left: CAPSULE_PAD_H,
-              top: CAPSULE_PAD_V,
-              bottom: CAPSULE_PAD_V,
+              left: capsulePad,
+              top: capsulePad,
+              bottom: capsulePad,
               backgroundColor: activeBg,
               borderColor: activeBorder,
             },
@@ -284,14 +306,16 @@ export function FloatingTabBar({
         />
 
         {/* Stable Tab Items Row */}
-        <View style={styles.tabsRow}>
+        <View
+          style={[
+            styles.tabsRow,
+            { paddingHorizontal: capsulePad, paddingVertical: capsulePad },
+          ]}>
           {state.routes.map((route, index) => {
             const { options } = descriptors[route.key];
             const isFocused = state.index === index;
 
             const onPress = () => {
-              triggerHaptic('light');
-
               if (navigation) {
                 const event = navigation.emit({
                   type: 'tabPress',
@@ -338,6 +362,9 @@ export function FloatingTabBar({
                 onLongPress={onLongPress}
                 activeColor={activeIconColor}
                 inactiveColor={inactiveIconColor}
+                iconSize={iconSize}
+                labelFontSize={labelFontSize}
+                itemGap={itemGap}
               />
             );
           })}
@@ -365,15 +392,6 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 12,
   },
-  specularRim: {
-    position: 'absolute',
-    top: 0,
-    left: 20,
-    right: 20,
-    height: 1,
-    zIndex: 1,
-    borderRadius: PrimitiveTokens.radius.full,
-  },
   pillIndicator: {
     position: 'absolute',
     borderRadius: PrimitiveTokens.radius.full,
@@ -385,7 +403,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: CAPSULE_PAD_H,
-    paddingVertical: CAPSULE_PAD_V,
+    paddingVertical: CAPSULE_PAD_H,
     zIndex: 2,
   },
   tabItem: {
@@ -403,6 +421,9 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     fontSize: TypographyScale.caption.fontSize,
+    lineHeight: 16,
     letterSpacing: -0.2,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
 });

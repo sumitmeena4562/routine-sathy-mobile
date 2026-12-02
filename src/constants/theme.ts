@@ -1,15 +1,20 @@
 import '@/global.css';
 
 import { Platform, StyleSheet } from 'react-native';
-import {
+import { SemanticLightTokens, SemanticDarkTokens } from '@/theme/tokens.generated';
+
+// Re-export everything from the generated design tokens (single source of truth)
+export {
   PrimitiveTokens,
   SemanticLightTokens,
   SemanticDarkTokens,
   LayoutTokens,
   ComponentTokens,
+  TypographyScale,
+  LightTheme,
+  DarkTheme,
+  type DesignTheme,
 } from '@/theme/tokens.generated';
-
-export { PrimitiveTokens, LayoutTokens, ComponentTokens };
 
 /**
  * ============================================================================
@@ -25,85 +30,99 @@ export { PrimitiveTokens, LayoutTokens, ComponentTokens };
  * - Clean slate subtitles & borders (#64748B, #E2E8F0, #F1F5F9)
  */
 
+/**
+ * Flat, backward-compatible color interface consumed by all components.
+ * Values are pulled from SemanticTokens so tokens.generated.ts remains
+ * the single source of truth — no manual duplication.
+ */
+export interface FlatColors {
+  // Brand & CTAs
+  primary: string;
+  primaryForeground: string;
+  primaryMuted: string;
+  primaryBorder: string;
+  brand: string;
+  brandForeground: string;
+  // Secondary
+  secondary: string;
+  secondaryForeground: string;
+  secondaryMuted: string;
+  // Status
+  success: string;
+  successForeground: string;
+  successMuted: string;
+  successBorder: string;
+  warning: string;
+  warningForeground: string;
+  warningMuted: string;
+  error: string;
+  errorForeground: string;
+  errorMuted: string;
+  info: string;
+  infoForeground: string;
+  infoMuted: string;
+  // Surfaces & Backgrounds
+  background: string;
+  surface: string;
+  surfaceElevated: string;
+  surfaceAlt: string;
+  surfaceOverlay: string;
+  backgroundElement: string;
+  backgroundSelected: string;
+  // Text
+  text: string;
+  textSecondary: string;
+  textMuted: string;
+  textInverse: string;
+  // Borders
+  border: string;
+  borderSubtle: string;
+  borderFocus: string;
+  // Glassmorphism
+  glassSurface: string;
+  glassSurfaceHeavy: string;
+  glassSurfaceSubtle: string;
+  glassBorder: string;
+  glassBorderSubtle: string;
+  // Ambient Auras
+  ambientOrb1: string;
+  ambientOrb2: string;
+  ambientOrb3: string;
+  // Interactive States
+  disabled: string;
+  disabledBackground: string;
+  ripple: string;
+}
+
 // ----------------------------------------------------------------------------
-// 1. Primitive Palette
+// 1. Semantic Theme Colors (Light & Dark)
 // ----------------------------------------------------------------------------
-export const Palette = {
-  // Midnight Navy & Slate Neutrals
-  slate950: '#090D16',
-  slate900: '#0F172A', // Deep midnight navy
-  slate850: '#141D30',
-  slate800: '#1E293B',
-  slate700: '#334155',
-  slate600: '#475569',
-  slate500: '#64748B', // Clean secondary text
-  slate400: '#94A3B8', // Muted text
-  slate300: '#CBD5E1', // Inactive dots / light borders
-  slate200: '#E2E8F0', // Card borders
-  slate100: '#F1F5F9', // Subtle surface elements
-  slate50: '#F8FAFC',  // Light element background
-
-  // Warm Sunrise / Amber Lifestyle Accents
-  amber50: '#FFFBEB',
-  amber100: '#FEF3C7',
-  amber400: '#FBBF24',
-  amber500: '#F59E0B',
-  orange50: '#FFF7ED',
-  orange100: '#FFEDD5',
-  orange200: '#FED7AA',
-  orange400: '#FB923C',
-  orange500: '#F97316', // Primary Warm Sunrise Accent
-
-  // Emerald / Mint Habit Success
-  emerald50: '#ECFDF5',
-  emerald100: '#D1FAE5',
-  emerald400: '#10B981',
-  emerald500: '#059669',
-  emerald600: '#047857',
-
-  // Sky Blue Auxiliary Accent
-  sky100: '#E0F2FE',
-  sky200: '#BAE6FD',
-  sky400: '#38BDF8',
-  sky500: '#0EA5E9',
-
-  // Rose Error
-  rose400: '#F87171',
-  rose500: '#EF4444',
-  rose600: '#DC2626',
-
-  // Pure
-  white: '#FFFFFF',
-  black: '#000000',
-  transparent: 'transparent',
-} as const;
-
-// ----------------------------------------------------------------------------
-// 2. Semantic Theme Colors (Light & Dark)
-// ----------------------------------------------------------------------------
-export const Colors = {
+/**
+ * Backward-compatible flat theme color aliases.
+ * References SemanticTokens as the single source of truth for color values.
+ */
+export const Colors: { light: FlatColors; dark: FlatColors } = {
   light: {
-    // Brand & CTAs - Derived from design tokens
-    primary: SemanticLightTokens.color.action.primary.bg, // #FBBF24 (Sunrise Amber)
-    primaryForeground: SemanticLightTokens.color.action.primary.fg, // #0B3D2E
+    // Brand & CTAs
+    primary: SemanticLightTokens.color.action.primary.bg,
+    primaryForeground: SemanticLightTokens.color.action.primary.fg,
     primaryMuted: 'rgba(251, 191, 36, 0.15)',
     primaryBorder: 'rgba(251, 191, 36, 0.35)',
 
-    brand: SemanticLightTokens.color.text.primary, // #0B3D2E (Deep Forest Ink)
+    brand: SemanticLightTokens.color.text.primary,
     brandForeground: '#FFFFFF',
 
-    // Secondary - Mint & Leaf
-    secondary: SemanticLightTokens.color.action.secondary.bg, // #E3F3E9
-    secondaryForeground: SemanticLightTokens.color.action.secondary.fg, // #0B3D2E
+    // Secondary
+    secondary: SemanticLightTokens.color.action.secondary.bg,
+    secondaryForeground: SemanticLightTokens.color.action.secondary.fg,
     secondaryMuted: 'rgba(30, 158, 90, 0.12)',
 
-    // Habit Progress & Success (Fern #1E9E5A)
+    // Status
     success: SemanticLightTokens.color.state.success,
     successForeground: '#FFFFFF',
     successMuted: SemanticLightTokens.color.state.successBg,
     successBorder: 'rgba(30, 158, 90, 0.22)',
 
-    // Status Colors
     warning: SemanticLightTokens.color.state.warning,
     warningForeground: '#FFFFFF',
     warningMuted: SemanticLightTokens.color.state.warningBg,
@@ -116,24 +135,23 @@ export const Colors = {
     infoForeground: '#FFFFFF',
     infoMuted: SemanticLightTokens.color.state.infoBg,
 
-    // Surfaces & Backgrounds - Peace Canvas #F7F8F6
+    // Surfaces & Backgrounds
     background: SemanticLightTokens.color.bg.app,
     surface: SemanticLightTokens.color.bg.surface,
     surfaceElevated: SemanticLightTokens.color.bg.surface,
     surfaceAlt: SemanticLightTokens.color.bg.surfaceAlt,
     surfaceOverlay: 'rgba(247, 248, 246, 0.95)',
 
-    // Background Elements & Interactive Containers
     backgroundElement: SemanticLightTokens.color.bg.surfaceAlt,
     backgroundSelected: SemanticLightTokens.color.border.default,
 
-    // Text & Content - Forest Ink #0B3D2E
+    // Text
     text: SemanticLightTokens.color.text.primary,
     textSecondary: SemanticLightTokens.color.text.secondary,
     textMuted: SemanticLightTokens.color.text.muted,
     textInverse: SemanticLightTokens.color.text.inverse,
 
-    // Borders & Dividers - Forest Line #DFE7E1
+    // Borders
     border: SemanticLightTokens.color.border.default,
     borderSubtle: SemanticLightTokens.color.border.subtle,
     borderFocus: SemanticLightTokens.color.border.focus,
@@ -145,7 +163,7 @@ export const Colors = {
     glassBorder: 'rgba(11, 61, 46, 0.08)',
     glassBorderSubtle: 'rgba(11, 61, 46, 0.05)',
 
-    // Warm Ambient Auras
+    // Ambient Auras
     ambientOrb1: '#FEF3C7',
     ambientOrb2: '#E3F3E9',
     ambientOrb3: '#F7F8F6',
@@ -156,7 +174,7 @@ export const Colors = {
     ripple: 'rgba(11, 61, 46, 0.06)',
   },
   dark: {
-    // Brand & CTAs - Derived from design tokens
+    // Brand & CTAs
     primary: SemanticDarkTokens.color.action.primary.bg,
     primaryForeground: SemanticDarkTokens.color.action.primary.fg,
     primaryMuted: 'rgba(251, 191, 36, 0.20)',
@@ -190,10 +208,10 @@ export const Colors = {
     surface: SemanticDarkTokens.color.bg.surface,
     surfaceElevated: SemanticDarkTokens.color.bg.surfaceAlt,
     surfaceAlt: SemanticDarkTokens.color.bg.surfaceAlt,
-    surfaceOverlay: 'rgba(5, 36, 24, 0.95)',
+    surfaceOverlay: 'rgba(7, 20, 15, 0.95)',
 
     backgroundElement: SemanticDarkTokens.color.bg.surfaceAlt,
-    backgroundSelected: 'rgba(207, 227, 214, 0.20)',
+    backgroundSelected: SemanticDarkTokens.color.state.successBg,
 
     text: SemanticDarkTokens.color.text.primary,
     textSecondary: SemanticDarkTokens.color.text.secondary,
@@ -204,11 +222,11 @@ export const Colors = {
     borderSubtle: SemanticDarkTokens.color.border.subtle,
     borderFocus: SemanticDarkTokens.color.border.focus,
 
-    glassSurface: 'rgba(7, 38, 27, 0.75)',
-    glassSurfaceHeavy: 'rgba(7, 38, 27, 0.92)',
-    glassSurfaceSubtle: 'rgba(7, 38, 27, 0.50)',
-    glassBorder: 'rgba(207, 227, 214, 0.15)',
-    glassBorderSubtle: 'rgba(207, 227, 214, 0.08)',
+    glassSurface: 'rgba(14, 34, 25, 0.80)',
+    glassSurfaceHeavy: 'rgba(14, 34, 25, 0.92)',
+    glassSurfaceSubtle: 'rgba(14, 34, 25, 0.55)',
+    glassBorder: SemanticDarkTokens.color.border.default,
+    glassBorderSubtle: SemanticDarkTokens.color.border.subtle,
 
     ambientOrb1: '#07261B',
     ambientOrb2: '#0B3D2E',
@@ -218,59 +236,11 @@ export const Colors = {
     disabledBackground: 'rgba(255, 255, 255, 0.05)',
     ripple: 'rgba(255, 255, 255, 0.10)',
   },
-};
+} as const;
 
 export type ThemeMode = 'light' | 'dark';
 
-export interface ThemeColors {
-  primary: string;
-  primaryForeground: string;
-  primaryMuted: string;
-  primaryBorder: string;
-  brand: string;
-  brandForeground: string;
-  secondary: string;
-  secondaryForeground: string;
-  secondaryMuted: string;
-  success: string;
-  successForeground: string;
-  successMuted: string;
-  successBorder: string;
-  warning: string;
-  warningForeground: string;
-  warningMuted: string;
-  error: string;
-  errorForeground: string;
-  errorMuted: string;
-  info: string;
-  infoForeground: string;
-  infoMuted: string;
-  background: string;
-  surface: string;
-  surfaceElevated: string;
-  surfaceAlt: string;
-  surfaceOverlay: string;
-  backgroundElement: string;
-  backgroundSelected: string;
-  text: string;
-  textSecondary: string;
-  textMuted: string;
-  textInverse: string;
-  border: string;
-  borderSubtle: string;
-  borderFocus: string;
-  glassSurface: string;
-  glassSurfaceHeavy: string;
-  glassSurfaceSubtle: string;
-  glassBorder: string;
-  glassBorderSubtle: string;
-  ambientOrb1: string;
-  ambientOrb2: string;
-  ambientOrb3: string;
-  disabled: string;
-  disabledBackground: string;
-  ripple: string;
-}
+export type ThemeColors = typeof Colors.light;
 
 export type ThemeColorName = keyof ThemeColors;
 export type ThemeColor = ThemeColorName;

@@ -4,7 +4,7 @@
  * ============================================================================
  * GENERATED, DO NOT EDIT DIRECTLY.
  * Source: design-tokens/tokens.json
- * Generated at: 2026-10-30T15:59:05.290Z
+ * Generated at: 2026-11-30T05:22:45.298Z
  * ============================================================================
  */
 
@@ -15,7 +15,13 @@ export const PrimitiveTokens = {
       "700": "#0E4933",
       "800": "#0B3D2E",
       "900": "#07261B",
-      "950": "#052418"
+      "950": "#052418",
+      "obsidian": "#07140F",
+      "card": "#0E2219",
+      "cardAlt": "#143125",
+      "line": "#1F4433",
+      "heroStart": "#17402E",
+      "heroBorder": "#2A6A4A"
     },
     "fern": {
       "50": "#E3F3E9",
@@ -24,7 +30,8 @@ export const PrimitiveTokens = {
       "300": "#5BDB8B",
       "400": "#16A34A",
       "500": "#1E9E5A",
-      "600": "#12803F"
+      "600": "#12803F",
+      "accent": "#4ADE80"
     },
     "amber": {
       "50": "#FFFBEB",
@@ -313,9 +320,9 @@ export const SemanticLightTokens = {
 export const SemanticDarkTokens = {
   "color": {
     "bg": {
-      "app": "#052418",
-      "surface": "#07261B",
-      "surfaceAlt": "#0B3D2E",
+      "app": "#07140F",
+      "surface": "#0E2219",
+      "surfaceAlt": "#143125",
       "surfaceInverse": "#F7F8F6",
       "tileMint": "rgba(30, 158, 90, 0.18)",
       "tileSky": "rgba(2, 132, 199, 0.18)",
@@ -323,13 +330,13 @@ export const SemanticDarkTokens = {
       "tileAmber": "rgba(251, 191, 36, 0.18)"
     },
     "text": {
-      "primary": "#FFFFFF",
-      "secondary": "#CFE3D6",
-      "muted": "rgba(207, 227, 214, 0.65)",
+      "primary": "#F2F8F4",
+      "secondary": "#9BB8A8",
+      "muted": "rgba(155, 184, 168, 0.72)",
       "inverse": "#0B3D2E",
       "inverseMuted": "#4F655B",
-      "link": "#5BDB8B",
-      "accent": "#5BDB8B"
+      "link": "#4ADE80",
+      "accent": "#4ADE80"
     },
     "action": {
       "primary": {
@@ -369,14 +376,14 @@ export const SemanticDarkTokens = {
       }
     },
     "border": {
-      "default": "rgba(207, 227, 214, 0.15)",
+      "default": "#1F4433",
       "focus": "#16A34A",
-      "subtle": "rgba(255, 255, 255, 0.08)",
+      "subtle": "rgba(31, 68, 51, 0.75)",
       "inverse": "#DFE7E1"
     },
     "state": {
-      "success": "#5BDB8B",
-      "successBg": "rgba(30, 158, 90, 0.2)",
+      "success": "#4ADE80",
+      "successBg": "rgba(74, 222, 128, 0.15)",
       "warning": "#FBBF24",
       "warningBg": "rgba(251, 191, 36, 0.2)",
       "error": "#F87171",

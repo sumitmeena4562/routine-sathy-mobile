@@ -1,21 +1,29 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/hooks/use-theme';
+import { PrimitiveTokens } from '@/theme/tokens.generated';
 import {
-  PrimitiveTokens,
-  TypographyScale,
-} from '@/theme/tokens.generated';
-import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
-import { triggerHaptic } from '@/utils/haptics';
+  Button,
+  HStack,
+  IconButton,
+  ScaledText as Text,
+  TimeWheelColumn,
+} from '@/components/ui';
+import {
+  formatTime12hr as formatWakeTimeDisplay,
+  parseMinutesFromHHMM,
+  toHHMM,
+} from '@/utils/dateTime';
 
 export interface WakePickerModalProps {
   visible: boolean;
@@ -26,15 +34,22 @@ export interface WakePickerModalProps {
   targetWakeUp?: string;
 }
 
-function getInitialPickerTime(currentWakeUpTime?: string | null, targetWakeUp: string = '06:00') {
-  if (currentWakeUpTime) return currentWakeUpTime;
+const ITEM_HEIGHT = 44;
+const VISIBLE_ROWS = 3;
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+const PERIODS = ['AM', 'PM'];
+
+function getInitialPickerMinutes(
+  currentWakeUpTime?: string | null,
+  targetWakeUp: string = '06:00'
+): number {
+  if (currentWakeUpTime) return parseMinutesFromHHMM(currentWakeUpTime);
   const now = new Date();
   if (now.getHours() < 10) {
-    const h = String(now.getHours()).padStart(2, '0');
-    const m = String(now.getMinutes()).padStart(2, '0');
-    return `${h}:${m}`;
+    return now.getHours() * 60 + now.getMinutes();
   }
-  return targetWakeUp;
+  return parseMinutesFromHHMM(targetWakeUp);
 }
 
 export function WakePickerModal({
@@ -48,11 +63,7 @@ export function WakePickerModal({
   if (!visible) return null;
 
   return (
-    <Modal
-      visible
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <WakePickerModalContent
         onClose={onClose}
         onSave={onSave}
@@ -72,585 +83,390 @@ function WakePickerModalContent({
   targetWakeUp = '06:00',
 }: Omit<WakePickerModalProps, 'visible'>) {
   const theme = useTheme();
-  const [pickerWakeTime, setPickerWakeTime] = useState<string>(() =>
-    getInitialPickerTime(currentWakeUpTime, targetWakeUp)
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+
+  const availableWidth = Math.max(260, screenWidth - insets.left - insets.right);
+  const isSmallPhone = availableWidth < 360;
+  const isTablet = availableWidth >= 768;
+
+  const sheetMaxWidth = isTablet ? 480 : 440;
+  const horizontalPad = isSmallPhone ? 16 : 20;
+  const hourMinWidth = isSmallPhone ? 64 : isTablet ? 88 : 76;
+  const periodWidth = isSmallPhone ? 56 : isTablet ? 74 : 66;
+
+  const [totalMinutes, setTotalMinutes] = useState<number>(() =>
+    getInitialPickerMinutes(currentWakeUpTime, targetWakeUp)
   );
 
-  const adjustPickerMinutes = (deltaMinutes: number) => {
-    triggerHaptic('light');
-    const [h, m] = pickerWakeTime.split(':').map(Number);
-    let totalMins = (isNaN(h) ? 6 : h) * 60 + (isNaN(m) ? 0 : m) + deltaMinutes;
-    // Bound between 00:00 (0 mins) and 23:59 (1439 mins)
-    totalMins = Math.max(0, Math.min(1439, totalMins));
-    const nextH = String(Math.floor(totalMins / 60)).padStart(2, '0');
-    const nextM = String(totalMins % 60).padStart(2, '0');
-    setPickerWakeTime(`${nextH}:${nextM}`);
-  };
+  const hour12 = Math.floor(totalMinutes / 60) % 12 || 12;
+  const minuteVal = totalMinutes % 60;
+  const periodVal = totalMinutes >= 720 ? 'PM' : 'AM';
 
-  const setPickerHour = (hour: number) => {
-    triggerHaptic('light');
-    const [, m] = pickerWakeTime.split(':').map(Number);
-    const minute = isNaN(m) ? 0 : m;
-    const nextH = String(Math.max(0, Math.min(23, hour))).padStart(2, '0');
-    const nextM = String(minute).padStart(2, '0');
-    setPickerWakeTime(`${nextH}:${nextM}`);
-  };
+  const setTimeParts = useCallback((h12: number, min: number, period: 'AM' | 'PM') => {
+    const h24 = (h12 % 12) + (period === 'PM' ? 12 : 0);
+    setTotalMinutes(h24 * 60 + min);
+  }, []);
 
-  const setPickerMinute = (minute: number) => {
-    triggerHaptic('light');
-    const [h] = pickerWakeTime.split(':').map(Number);
-    const hour = isNaN(h) ? 6 : h;
-    const nextH = String(hour).padStart(2, '0');
-    const nextM = String(Math.max(0, Math.min(59, minute))).padStart(2, '0');
-    setPickerWakeTime(`${nextH}:${nextM}`);
-  };
+  const adjustMinutes = useCallback((delta: number) => {
+    setTotalMinutes((prev) => Math.max(0, Math.min(1439, prev + delta)));
+  }, []);
 
-  const [pickerHourVal, pickerMinuteVal] = (() => {
-    const [h, m] = pickerWakeTime.split(':').map(Number);
-    return [isNaN(h) ? 6 : h, isNaN(m) ? 0 : m];
-  })();
+  const time24h = useMemo(() => toHHMM(totalMinutes), [totalMinutes]);
+  const formatted12h = useMemo(() => formatWakeTimeDisplay(time24h), [time24h]);
+  const targetMinutes = useMemo(() => parseMinutesFromHHMM(targetWakeUp), [targetWakeUp]);
+  const diffMinutes = totalMinutes - targetMinutes;
 
-  const previewWakePoints = (() => {
-    const [h, m] = pickerWakeTime.split(':').map(Number);
-    const wakeMinutes = (h || 0) * 60 + (m || 0);
-
-    const [th, tm] = targetWakeUp.split(':').map(Number);
-    const targetWakeMinutes = (th || 0) * 60 + (tm || 0);
-    const limitWakeMinutes = targetWakeMinutes + 240;
-
-    if (wakeMinutes <= targetWakeMinutes) {
-      return 30;
-    } else if (wakeMinutes < limitWakeMinutes) {
-      const penalty = ((wakeMinutes - targetWakeMinutes) / 240) * 30;
+  const previewWakePoints = useMemo(() => {
+    const limitWakeMinutes = targetMinutes + 240;
+    if (totalMinutes <= targetMinutes) return 30;
+    if (totalMinutes < limitWakeMinutes) {
+      const penalty = ((totalMinutes - targetMinutes) / 240) * 30;
       return Math.round(Math.max(0, 30 - penalty));
     }
     return 0;
-  })();
+  }, [totalMinutes, targetMinutes]);
+
+  const statusLabel = useMemo(() => {
+    if (diffMinutes <= 0) {
+      return diffMinutes === 0
+        ? `On time · ${previewWakePoints} pts`
+        : `${Math.abs(diffMinutes)}m early · ${previewWakePoints} pts`;
+    }
+    const h = Math.floor(diffMinutes / 60);
+    const m = diffMinutes % 60;
+    const lateStr =
+      h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+    return `${lateStr} late · ${previewWakePoints} pts`;
+  }, [diffMinutes, previewWakePoints]);
+
+  const isDark = theme.isDark;
+  const isOnTime = previewWakePoints >= 30;
+  const statusColor = isOnTime
+    ? theme.colors.success
+    : previewWakePoints > 0
+      ? isDark
+        ? PrimitiveTokens.color.amber[400]
+        : PrimitiveTokens.color.amber[600]
+      : theme.colors.error;
+
+  const quickActions = [
+    { label: '-5m', onPress: () => adjustMinutes(-5) },
+    { label: '+5m', onPress: () => adjustMinutes(5) },
+    { label: 'Goal', onPress: () => setTotalMinutes(targetMinutes) },
+    {
+      label: 'Now',
+      onPress: () => {
+        const now = new Date();
+        setTotalMinutes(now.getHours() * 60 + now.getMinutes());
+      },
+    },
+  ];
 
   return (
-    <View style={styles.modalOverlay}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose} />
+    <View style={styles.overlay}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
       <View
         style={[
-          styles.modalCard,
+          styles.sheet,
           {
-            backgroundColor: theme.colors.surface,
+            maxWidth: sheetMaxWidth,
+            maxHeight: screenHeight * 0.88,
+            backgroundColor: theme.colors.background,
             borderColor: theme.colors.border,
+            paddingHorizontal: horizontalPad,
+            paddingBottom: Math.max(insets.bottom + 8, 20),
           },
         ]}>
-          {/* Modal Header */}
-          <View style={styles.modalHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
-                {currentWakeUpTime ? 'Edit Wake-up Time' : 'Log Wake-up Time'}
-              </Text>
-              <Text style={[styles.modalSubtitle, { color: theme.colors.textSecondary }]}>
-                Target: {formatWakeTimeDisplay(targetWakeUp)}
-              </Text>
-            </View>
-            <Pressable
-              onPress={onClose}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Close time picker"
-              style={[styles.modalCloseBtn, { backgroundColor: theme.colors.surfaceAlt }]}>
-              <Ionicons name="close" size={18} color={theme.colors.text} />
-            </Pressable>
-          </View>
+        {/* Drag Handle */}
+        <View style={styles.handleWrap}>
+          <View style={[styles.handle, { backgroundColor: theme.colors.border }]} />
+        </View>
 
-          {/* Prominent Selected Clock Display */}
-          <View
-            style={[
-              styles.modalClockBox,
-              {
-                backgroundColor: theme.isDark
-                  ? 'rgba(251, 191, 36, 0.08)'
-                  : 'rgba(251, 191, 36, 0.12)',
-                borderColor: theme.isDark
-                  ? 'rgba(251, 191, 36, 0.3)'
-                  : PrimitiveTokens.color.amber[300],
-              },
-            ]}>
-            <Ionicons
-              name="sunny"
-              size={24}
-              color={
-                theme.isDark
-                  ? PrimitiveTokens.color.amber[400]
-                  : PrimitiveTokens.color.amber[600]
-              }
-            />
-            <Text
-              style={[
-                styles.modalClockText,
-                {
-                  color: theme.isDark
-                    ? PrimitiveTokens.color.amber[300]
-                    : PrimitiveTokens.color.amber[800],
-                },
-              ]}>
-              {formatWakeTimeDisplay(pickerWakeTime)}
+        {/* Clean Header */}
+        <View style={styles.header}>
+          <IconButton
+            onPress={onClose}
+            variant="outline"
+            size="md"
+            shape="circle"
+            haptic={false}
+            style={{
+              width: 40,
+              height: 40,
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            }}
+            accessibilityLabel="Close wake-up picker"
+            icon={<Ionicons name="close" size={18} color={theme.colors.text} />}
+          />
+
+          <View style={styles.headerCenter}>
+            <Text style={[styles.headerTitle, { color: theme.colors.text }]}>
+              {currentWakeUpTime ? 'Edit Wake-up' : 'Log Wake-up'}
             </Text>
-            <View
-              style={[
-                styles.modalPtsBadge,
-                {
-                  backgroundColor:
-                    previewWakePoints >= 30
-                      ? theme.colors.successMuted
-                      : theme.colors.surfaceAlt,
-                  borderColor:
-                    previewWakePoints >= 30
-                      ? theme.colors.successBorder
-                      : theme.colors.borderSubtle,
-                },
-              ]}>
-              <Text
-                style={[
-                  styles.modalPtsText,
-                  {
-                    color:
-                      previewWakePoints >= 30
-                        ? theme.colors.success
-                        : theme.colors.textSecondary,
-                  },
-                ]}>
-                {previewWakePoints}/30 pts
-              </Text>
-            </View>
-          </View>
-
-          {/* Interactive Hour Selector (Horizontal Scroll) */}
-          <View style={styles.pickerSectionHeader}>
-            <Text style={[styles.pickerSectionLabel, { color: theme.colors.textSecondary }]}>
-              HOUR (AM / PM)
+            <Text style={[styles.headerSub, { color: theme.colors.textMuted }]}>
+              Goal {formatWakeTimeDisplay(targetWakeUp)}
             </Text>
-            <View style={styles.fineTuneRow}>
-              <Pressable
-                onPress={() => adjustPickerMinutes(-60)}
-                hitSlop={6}
-                style={[styles.microStepBtn, { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.microStepText, { color: theme.colors.text }]}>-1h</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => adjustPickerMinutes(60)}
-                hitSlop={6}
-                style={[styles.microStepBtn, { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.microStepText, { color: theme.colors.text }]}>+1h</Text>
-              </Pressable>
-            </View>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.pickerChipsScroll}>
-            {[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((hour) => {
-              const isSelected = pickerHourVal === hour;
-              const displayH = hour % 12 === 0 ? 12 : hour % 12;
-              const period = hour < 12 ? 'AM' : 'PM';
-              return (
-                <Pressable
-                  key={hour}
-                  onPress={() => setPickerHour(hour)}
-                  style={[
-                    styles.pickerChip,
-                    isSelected
-                      ? {
-                          backgroundColor: theme.colors.primary,
-                          borderColor: theme.colors.primary,
-                        }
-                      : {
-                          backgroundColor: theme.colors.surfaceAlt,
-                          borderColor: theme.colors.borderSubtle,
-                        },
-                  ]}>
-                  <Text
-                    style={[
-                      styles.pickerChipText,
-                      {
-                        color: isSelected
-                          ? theme.colors.primaryForeground
-                          : theme.colors.text,
-                      },
-                    ]}>
-                    {String(displayH).padStart(2, '0')} {period}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          {/* Interactive Minute Selector (Horizontal Scroll + Micro Step) */}
-          <View style={[styles.pickerSectionHeader, { marginTop: PrimitiveTokens.space[3] }]}>
-            <Text style={[styles.pickerSectionLabel, { color: theme.colors.textSecondary }]}>
-              MINUTE
-            </Text>
-            <View style={styles.fineTuneRow}>
-              <Pressable
-                onPress={() => adjustPickerMinutes(-1)}
-                hitSlop={6}
-                style={[styles.microStepBtn, { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.microStepText, { color: theme.colors.text }]}>-1m</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => adjustPickerMinutes(1)}
-                hitSlop={6}
-                style={[styles.microStepBtn, { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.microStepText, { color: theme.colors.text }]}>+1m</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => adjustPickerMinutes(-5)}
-                hitSlop={6}
-                style={[styles.microStepBtn, { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.microStepText, { color: theme.colors.text }]}>-5m</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => adjustPickerMinutes(5)}
-                hitSlop={6}
-                style={[styles.microStepBtn, { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.microStepText, { color: theme.colors.text }]}>+5m</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.pickerChipsScroll}>
-            {[0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map((min) => {
-              const isSelected = pickerMinuteVal === min;
-              return (
-                <Pressable
-                  key={min}
-                  onPress={() => setPickerMinute(min)}
-                  style={[
-                    styles.pickerChip,
-                    isSelected
-                      ? {
-                          backgroundColor: theme.colors.primary,
-                          borderColor: theme.colors.primary,
-                        }
-                      : {
-                          backgroundColor: theme.colors.surfaceAlt,
-                          borderColor: theme.colors.borderSubtle,
-                        },
-                  ]}>
-                  <Text
-                    style={[
-                      styles.pickerChipText,
-                      {
-                        color: isSelected
-                          ? theme.colors.primaryForeground
-                          : theme.colors.text,
-                      },
-                    ]}>
-                    :{String(min).padStart(2, '0')}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          {/* Quick 1-tap shortcuts */}
-          <View style={styles.modalPresetsRow}>
-            <Pressable
-              onPress={() => {
-                triggerHaptic('light');
-                const now = new Date();
-                const h = String(now.getHours()).padStart(2, '0');
-                const m = String(now.getMinutes()).padStart(2, '0');
-                setPickerWakeTime(`${h}:${m}`);
-              }}
-              style={[
-                styles.modalPresetPill,
-                { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderSubtle },
-              ]}>
-              <Ionicons name="time-outline" size={12} color={theme.colors.text} />
-              <Text style={[styles.modalPresetText, { color: theme.colors.text }]}>Right Now</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                triggerHaptic('light');
-                setPickerWakeTime(targetWakeUp);
-              }}
-              style={[
-                styles.modalPresetPill,
-                pickerWakeTime === targetWakeUp
-                  ? {
-                      backgroundColor: theme.colors.primary,
-                      borderColor: theme.colors.primary,
-                    }
-                  : {
-                      backgroundColor: theme.colors.surfaceAlt,
-                      borderColor: theme.colors.borderSubtle,
-                    },
-              ]}>
-              <Ionicons
-                name="flag"
-                size={11}
-                color={
-                  pickerWakeTime === targetWakeUp
-                    ? theme.colors.primaryForeground
-                    : theme.colors.text
-                }
-              />
-              <Text
-                style={[
-                  styles.modalPresetText,
-                  {
-                    color:
-                      pickerWakeTime === targetWakeUp
-                        ? theme.colors.primaryForeground
-                        : theme.colors.text,
-                  },
-                ]}>
-                Target ({formatWakeTimeDisplay(targetWakeUp)})
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* CTA Buttons */}
-          <View style={styles.modalActionsRow}>
+          <View style={styles.headerRight}>
             {currentWakeUpTime && onReset ? (
               <Pressable
                 onPress={() => {
                   onReset();
                   onClose();
                 }}
+                hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Reset wake-up time"
-                style={({ pressed }) => [
-                  styles.modalResetBtn,
-                  { borderColor: theme.colors.borderSubtle },
-                  pressed && { opacity: 0.7 },
-                ]}>
-                <Ionicons name="trash-outline" size={15} color={theme.colors.error} />
-                <Text style={[styles.modalResetBtnText, { color: theme.colors.error }]}>
-                  Reset
-                </Text>
+                accessibilityLabel="Remove wake-up entry"
+                style={({ pressed }) => [pressed && { opacity: 0.65 }]}>
+                <Text style={[styles.clearText, { color: theme.colors.error }]}>Clear</Text>
               </Pressable>
             ) : null}
-
-            <Pressable
-              onPress={() => {
-                onSave(pickerWakeTime);
-                onClose();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Save wake-up time"
-              style={({ pressed }) => [
-                styles.modalSaveBtn,
-                { backgroundColor: theme.colors.primary },
-                pressed && { opacity: 0.85 },
-              ]}>
-              <Ionicons
-                name="checkmark"
-                size={16}
-                color={theme.colors.primaryForeground}
-              />
-              <Text
-                style={[
-                  styles.modalSaveBtnText,
-                  { color: theme.colors.primaryForeground },
-                ]}>
-                Save Wake-up Time
-              </Text>
-            </Pressable>
           </View>
         </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          keyboardShouldPersistTaps="handled">
+          {/* Clean Wheel Card */}
+          <View
+            style={[
+              styles.wheelCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}>
+            <View style={styles.wheelWrap}>
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.selectionBand,
+                  {
+                    backgroundColor: theme.colors.surfaceAlt,
+                    borderColor: theme.colors.borderSubtle,
+                  },
+                ]}
+              />
+              <TimeWheelColumn
+                items={HOURS_12}
+                selectedIndex={hour12 - 1}
+                onSelectIndex={(idx) =>
+                  setTimeParts(idx + 1, minuteVal, periodVal as 'AM' | 'PM')
+                }
+                width={hourMinWidth}
+                visibleRows={VISIBLE_ROWS}
+                itemHeight={ITEM_HEIGHT}
+                circular
+                mutedColor={theme.colors.textMuted}
+                selectedColor={theme.colors.text}
+                accessibilityLabel="Hour"
+              />
+              <Text style={[styles.colon, { color: theme.colors.textMuted }]}>:</Text>
+              <TimeWheelColumn
+                items={MINUTES_60}
+                selectedIndex={minuteVal}
+                onSelectIndex={(idx) => setTimeParts(hour12, idx, periodVal as 'AM' | 'PM')}
+                width={hourMinWidth}
+                visibleRows={VISIBLE_ROWS}
+                itemHeight={ITEM_HEIGHT}
+                circular
+                mutedColor={theme.colors.textMuted}
+                selectedColor={theme.colors.text}
+                accessibilityLabel="Minute"
+              />
+              <TimeWheelColumn
+                items={PERIODS}
+                selectedIndex={periodVal === 'PM' ? 1 : 0}
+                onSelectIndex={(idx) =>
+                  setTimeParts(hour12, minuteVal, idx === 1 ? 'PM' : 'AM')
+                }
+                width={periodWidth}
+                visibleRows={VISIBLE_ROWS}
+                itemHeight={ITEM_HEIGHT}
+                isPeriod
+                mutedColor={theme.colors.textMuted}
+                selectedColor={theme.colors.text}
+                accessibilityLabel="AM or PM"
+              />
+            </View>
+
+            {/* Single subtle status line */}
+            <HStack align="center" justify="center" gap={6} style={styles.statusRow}>
+              <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+              <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
+            </HStack>
+          </View>
+
+          {/* Balanced 4-pill quick adjustments */}
+          <HStack gap={8} style={styles.quickRow}>
+            {quickActions.map((item) => (
+              <Pressable
+                key={item.label}
+                onPress={item.onPress}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
+                  },
+                  pressed && { opacity: 0.7 },
+                ]}>
+                <Text style={[styles.quickChipText, { color: theme.colors.text }]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </HStack>
+
+          {/* Full-width Primary Save CTA */}
+          <Button
+            title={`Save · ${formatted12h}`}
+            onPress={() => {
+              onSave(time24h);
+              onClose();
+            }}
+            variant="primary"
+            size="lg"
+            fullWidth
+            haptic={false}
+            style={styles.saveBtn}
+            accessibilityLabel={`Save wake-up time ${formatted12h}`}
+          />
+        </ScrollView>
       </View>
-    );
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
+  overlay: {
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    padding: PrimitiveTokens.space[4],
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
-  modalBackdrop: {
+  backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
   },
-  modalCard: {
+  sheet: {
     width: '100%',
-    maxWidth: 400,
-    borderRadius: PrimitiveTokens.radius['2xl'],
-    borderWidth: 1,
-    padding: PrimitiveTokens.space[5],
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 10,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
   },
-  modalHeader: {
+  handleWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: PrimitiveTokens.space[4],
+    minHeight: 48,
+    marginBottom: PrimitiveTokens.space[3],
   },
-  modalTitle: {
-    fontSize: TypographyScale.h4.fontSize,
-    fontFamily: TypographyScale.h4.fontFamily,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  modalSubtitle: {
-    fontSize: TypographyScale.captionSm.fontSize,
-    fontFamily: TypographyScale.captionSm.fontFamily,
+  headerTitle: {
+    fontFamily: PrimitiveTokens.font.family.bold,
+    fontSize: 17,
+    lineHeight: 22,
+    includeFontPadding: false,
+  },
+  headerSub: {
+    fontFamily: PrimitiveTokens.font.family.medium,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 2,
   },
-  modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
+  headerRight: {
+    minWidth: 40,
+    alignItems: 'flex-end',
     justifyContent: 'center',
   },
-  modalClockBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: PrimitiveTokens.space[3],
+  clearText: {
+    fontFamily: PrimitiveTokens.font.family.semibold,
+    fontSize: 14,
+  },
+  wheelCard: {
+    borderWidth: 1,
+    borderRadius: PrimitiveTokens.radius['2xl'],
     paddingVertical: PrimitiveTokens.space[4],
-    paddingHorizontal: PrimitiveTokens.space[4],
-    borderRadius: PrimitiveTokens.radius.xl,
-    borderWidth: 1,
-    marginBottom: PrimitiveTokens.space[4],
-  },
-  modalClockText: {
-    fontSize: 26,
-    fontFamily: TypographyScale.h3.fontFamily,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  modalPtsBadge: {
-    paddingHorizontal: PrimitiveTokens.space[2],
-    paddingVertical: 3,
-    borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
-  },
-  modalPtsText: {
-    fontSize: 11,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '700',
-  },
-  modalSteppersRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[3],
-    marginBottom: PrimitiveTokens.space[4],
-  },
-  pickerSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: PrimitiveTokens.space[1],
-  },
-  pickerSectionLabel: {
-    fontSize: 10,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  fineTuneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[1],
-  },
-  microStepBtn: {
-    paddingHorizontal: PrimitiveTokens.space[2],
-    paddingVertical: 3,
-    borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
-  },
-  microStepText: {
-    fontSize: 11,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '700',
-  },
-  pickerChipsScroll: {
-    flexDirection: 'row',
-    gap: PrimitiveTokens.space[1],
-    paddingVertical: PrimitiveTokens.space[1],
-  },
-  pickerChip: {
     paddingHorizontal: PrimitiveTokens.space[3],
-    paddingVertical: PrimitiveTokens.space[2],
-    borderRadius: PrimitiveTokens.radius.md,
-    borderWidth: 1,
-    minWidth: 54,
+  },
+  wheelWrap: {
+    height: ITEM_HEIGHT * VISIBLE_ROWS,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pickerChipText: {
-    fontSize: TypographyScale.caption.fontSize,
-    fontFamily: TypographyScale.caption.fontFamily,
-    fontWeight: '700',
-  },
-  modalPresetsHeading: {
-    fontSize: 10,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    marginBottom: 8,
-  },
-  modalPresetsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: PrimitiveTokens.space[1],
-    marginBottom: PrimitiveTokens.space[5],
-  },
-  modalPresetPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: PrimitiveTokens.space['2_5'],
-    paddingVertical: PrimitiveTokens.space['1_5'],
-    borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
-  },
-  modalPresetText: {
-    fontSize: 11,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '600',
-  },
-  modalActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: PrimitiveTokens.space[2],
+    position: 'relative',
   },
-  modalResetBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: PrimitiveTokens.space[3],
-    height: 44,
-    borderRadius: PrimitiveTokens.radius.md,
+  selectionBand: {
+    position: 'absolute',
+    left: 4,
+    right: 4,
+    top: ITEM_HEIGHT,
+    height: ITEM_HEIGHT,
+    borderRadius: PrimitiveTokens.radius.lg,
     borderWidth: 1,
-    justifyContent: 'center',
   },
-  modalResetBtnText: {
-    fontSize: TypographyScale.caption.fontSize,
-    fontFamily: TypographyScale.caption.fontFamily,
-    fontWeight: '600',
+  colon: {
+    fontFamily: PrimitiveTokens.font.family.bold,
+    fontSize: 26,
+    lineHeight: 30,
+    marginHorizontal: 2,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
-  modalSaveBtn: {
+  statusRow: {
+    marginTop: PrimitiveTokens.space[3],
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusText: {
+    fontFamily: PrimitiveTokens.font.family.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+    includeFontPadding: false,
+  },
+  quickRow: {
+    marginTop: PrimitiveTokens.space[3],
+  },
+  quickChip: {
     flex: 1,
-    flexDirection: 'row',
+    height: 38,
+    borderRadius: PrimitiveTokens.radius.full,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: PrimitiveTokens.space[1],
-    height: 44,
-    borderRadius: PrimitiveTokens.radius.md,
   },
-  modalSaveBtnText: {
-    fontSize: TypographyScale.bodySm.fontSize,
-    fontFamily: TypographyScale.bodySm.fontFamily,
-    fontWeight: '700',
+  quickChipText: {
+    fontFamily: PrimitiveTokens.font.family.semibold,
+    fontSize: 13,
+    includeFontPadding: false,
+  },
+  saveBtn: {
+    marginTop: PrimitiveTokens.space[4],
+    height: 52,
+    borderRadius: PrimitiveTokens.radius.lg,
   },
 });

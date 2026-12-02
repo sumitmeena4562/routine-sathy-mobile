@@ -1,93 +1,66 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  StyleSheet,
-  View,
   Modal,
-  TouchableOpacity,
   Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  useSharedValue,
+  SharedValue,
   useAnimatedStyle,
+  useSharedValue,
   withRepeat,
-  withTiming,
   withSequence,
+  withTiming,
 } from 'react-native-reanimated';
 
 import { useAlarmContext } from '@/context/AlarmContext';
+import { useAuth } from '@/context/AuthContext';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
-import { Text } from './Text';
 import { HStack, VStack } from './Box';
+import { Button } from './Button';
+import { ScaledText as Text } from './Text';
 
 export interface AlarmRingingModalProps {
   onWakeCompleted?: (result: { wakeUpTime: string; waterLogged?: number }) => void;
 }
 
-// ----------------------------------------------------------------------------
-// Simple Random Math Question Generator
-// ----------------------------------------------------------------------------
 function createMathProblem(): { q: string; ans: number; options: number[] } {
-  const n1 = Math.floor(Math.random() * 15) + 6; // 6 to 20
-  const n2 = Math.floor(Math.random() * 15) + 4; // 4 to 18
+  const n1 = Math.floor(Math.random() * 15) + 6;
+  const n2 = Math.floor(Math.random() * 15) + 4;
   const sum = n1 + n2;
-  const wrong1 = sum - 2;
-  const wrong2 = sum + 3;
-  const wrong3 = sum + 1;
-  const opts = Array.from(new Set([sum, wrong1, wrong2, wrong3])).slice(0, 4);
+  const opts = Array.from(new Set([sum, sum - 2, sum + 3, sum + 1])).slice(0, 4);
   opts.sort(() => Math.random() - 0.5);
   return { q: `${n1} + ${n2}`, ans: sum, options: opts };
 }
 
-// ----------------------------------------------------------------------------
-// Main Alarm Ringing Content
-// ----------------------------------------------------------------------------
-function AlarmRingingContent({ onWakeCompleted }: AlarmRingingModalProps) {
-  const insets = useSafeAreaInsets();
-  const { config, dismissAlarm, snoozeAlarm, snoozeCount, maxSnoozes } = useAlarmContext();
-
-  const [currentTime, setCurrentTime] = useState(() => new Date());
-  const [mathProblem] = useState(createMathProblem);
-  const [mathError, setMathError] = useState(false);
-
-  // Live real-time clock tick every second
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const snoozesLeft = Math.max(0, maxSnoozes - snoozeCount);
-  const canSnooze = snoozesLeft > 0;
-
-  // Gentle breathing pulse animation for the sunrise orb
-  const pulseScale = useSharedValue(1);
-  const pulseGlow = useSharedValue(0.6);
-
-  useEffect(() => {
-    pulseScale.value = withRepeat(
-      withSequence(
-        withTiming(1.1, { duration: 1400 }),
-        withTiming(1.0, { duration: 1400 })
-      ),
-      -1,
-      true
-    );
-    pulseGlow.value = withRepeat(
-      withSequence(
-        withTiming(0.9, { duration: 1400 }),
-        withTiming(0.4, { duration: 1400 })
-      ),
-      -1,
-      true
-    );
-  }, [pulseScale, pulseGlow]);
-
+function AlarmSunOrb({
+  orbSize,
+  glowSize,
+  iconSize,
+  accentColor,
+  iconColor,
+  pulseScale,
+  pulseGlow,
+  compact,
+}: {
+  orbSize: number;
+  glowSize: number;
+  iconSize: number;
+  accentColor: string;
+  iconColor: string;
+  pulseScale: SharedValue<number>;
+  pulseGlow: SharedValue<number>;
+  compact: boolean;
+}) {
   const animatedOrbStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pulseScale.value }],
   }));
@@ -96,14 +69,183 @@ function AlarmRingingContent({ onWakeCompleted }: AlarmRingingModalProps) {
     opacity: pulseGlow.value,
   }));
 
-  // Handlers
-  const handleWaterDismiss = async () => {
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
-    await dismissAlarm({ waterLogged: 0.25 });
-    onWakeCompleted?.({ wakeUpTime: config.time, waterLogged: 0.25 });
-  };
+  return (
+    <View
+      style={[
+        styles.orbWrapper,
+        {
+          width: glowSize,
+          height: glowSize,
+          marginBottom: compact ? PrimitiveTokens.space[3] : PrimitiveTokens.space[4],
+        },
+      ]}>
+      <Animated.View
+        style={[
+          styles.glowRing,
+          {
+            width: glowSize,
+            height: glowSize,
+            borderRadius: glowSize / 2,
+          },
+          animatedGlowStyle,
+        ]}
+      />
+      <Animated.View
+        style={[
+          styles.sunriseOrb,
+          {
+            width: orbSize,
+            height: orbSize,
+            borderRadius: orbSize / 2,
+            backgroundColor: accentColor,
+          },
+          animatedOrbStyle,
+        ]}>
+        <Ionicons name="sunny" size={iconSize} color={iconColor} />
+      </Animated.View>
+    </View>
+  );
+}
+
+function AlarmMissionHeader({
+  icon,
+  iconColor,
+  label,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  iconColor: string;
+  label: string;
+}) {
+  return (
+    <HStack align="center" justify="center" gap={7}>
+      <Ionicons name={icon} size={16} color={iconColor} />
+      <Text style={styles.missionLine}>{label}</Text>
+    </HStack>
+  );
+}
+
+function AlarmSubActions({
+  canSnooze,
+  snoozeMinutes,
+  snoozesLeft,
+  maxSnoozes,
+  onSnooze,
+  onSkip,
+  skipLabel,
+  buttonHeight,
+  fontSize,
+}: {
+  canSnooze: boolean;
+  snoozeMinutes: number;
+  snoozesLeft: number;
+  maxSnoozes: number;
+  onSnooze: () => void;
+  onSkip: () => void;
+  skipLabel: string;
+  buttonHeight: number;
+  fontSize: number;
+}) {
+  const snoozeText = canSnooze
+    ? snoozesLeft < maxSnoozes
+      ? `Snooze ${snoozeMinutes}m (${snoozesLeft})`
+      : `Snooze ${snoozeMinutes} min`
+    : 'No snoozes';
+
+  return (
+    <HStack gap={10} style={styles.fullWidth}>
+      <Button
+        title={snoozeText}
+        onPress={canSnooze ? onSnooze : undefined}
+        disabled={!canSnooze}
+        variant="glass"
+        size="md"
+        pill={false}
+        haptic={false}
+        style={[styles.secondaryBtn, { height: buttonHeight }]}
+        textStyle={[styles.secondaryBtnText, { fontSize }]}
+        accessibilityLabel={snoozeText}
+      />
+      <Button
+        title={skipLabel}
+        onPress={onSkip}
+        variant="glass"
+        size="md"
+        pill={false}
+        haptic={false}
+        style={[styles.secondaryBtn, { height: buttonHeight }]}
+        textStyle={[styles.secondaryBtnText, { fontSize }]}
+        accessibilityLabel={skipLabel}
+      />
+    </HStack>
+  );
+}
+
+function AlarmRingingContent({ onWakeCompleted }: AlarmRingingModalProps) {
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { user } = useAuth();
+  const { config, dismissAlarm, snoozeAlarm, snoozeCount, maxSnoozes } = useAlarmContext();
+
+  const availableWidth = Math.max(280, screenWidth - insets.left - insets.right);
+  const availableHeight = Math.max(480, screenHeight - insets.top - insets.bottom);
+  const isSmallPhone = availableWidth < 360;
+  const isShortScreen = availableHeight < 660;
+  const isTablet = availableWidth >= 768;
+  const isLandscape = screenWidth > screenHeight;
+
+  const horizontalPad = isSmallPhone ? 16 : isTablet ? 28 : 20;
+  const containerMaxWidth = isTablet
+    ? 440
+    : isLandscape
+      ? 380
+      : Math.min(360, availableWidth - horizontalPad * 2);
+
+  const orbSize = isShortScreen ? 56 : isSmallPhone ? 60 : isTablet ? 80 : 68;
+  const glowSize = orbSize + (isShortScreen ? 18 : 24);
+  const orbIconSize = isShortScreen ? 26 : isSmallPhone ? 28 : isTablet ? 36 : 32;
+  const clockFontSize = isShortScreen ? 56 : isSmallPhone ? 60 : isTablet ? 84 : 70;
+  const primaryBtnHeight = isShortScreen ? 48 : isTablet ? 58 : 54;
+  const secondaryBtnHeight = isShortScreen ? 42 : isTablet ? 50 : 46;
+  const secondaryFontSize = isSmallPhone ? 13 : 14;
+
+  const firstName = user?.name ? user.name.split(' ')[0] : '';
+  const greetingText = firstName ? `Good morning, ${firstName}` : 'Good morning';
+
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [mathProblem] = useState(createMathProblem);
+  const [mathError, setMathError] = useState(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const snoozesLeft = Math.max(0, maxSnoozes - snoozeCount);
+  const canSnooze = (config.snoozeMinutes ?? 5) > 0 && snoozesLeft > 0;
+
+  const pulseScale = useSharedValue(1);
+  const pulseGlow = useSharedValue(0.65);
+
+  useEffect(() => {
+    pulseScale.value = withRepeat(
+      withSequence(
+        withTiming(1.06, { duration: 1500 }),
+        withTiming(1.0, { duration: 1500 })
+      ),
+      -1,
+      true
+    );
+    pulseGlow.value = withRepeat(
+      withSequence(
+        withTiming(1.0, { duration: 1500 }),
+        withTiming(0.55, { duration: 1500 })
+      ),
+      -1,
+      true
+    );
+  }, [pulseScale, pulseGlow]);
 
   const handleMathAnswer = async (selected: number) => {
     if (selected === mathProblem.ans) {
@@ -133,440 +275,356 @@ function AlarmRingingContent({ onWakeCompleted }: AlarmRingingModalProps) {
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
-    await snoozeAlarm(5);
+    await snoozeAlarm();
   };
 
-  // Formatted Current Time & Date
-  const { timeString, ampmString, dateString } = useMemo(() => {
-    let hours = currentTime.getHours();
+  const { timeString, dateString } = useMemo(() => {
+    const rawHours = currentTime.getHours();
     const minutes = currentTime.getMinutes();
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    hours = hours % 12 || 12;
-    const formattedHours = hours < 10 ? `0${hours}` : `${hours}`;
-    const formattedMinutes = minutes < 10 ? `0${minutes}` : `${minutes}`;
+    const h12 = rawHours % 12 || 12;
+    const formattedMinutes = String(minutes).padStart(2, '0');
 
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December',
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
     const dateFormatted = `${days[currentTime.getDay()]}, ${months[currentTime.getMonth()]} ${currentTime.getDate()}`;
 
     return {
-      timeString: `${formattedHours}:${formattedMinutes}`,
-      ampmString: ampm,
+      timeString: `${h12}:${formattedMinutes}`,
       dateString: dateFormatted,
     };
   }, [currentTime]);
 
   const amberSolid = PrimitiveTokens.color.amber[400];
   const darkForest = PrimitiveTokens.color.forest[950];
+  const primaryBtnStyle = {
+    backgroundColor: amberSolid,
+    height: primaryBtnHeight,
+    borderRadius: 16,
+  };
+  const primaryBtnTextStyle = {
+    color: darkForest,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    fontSize: isSmallPhone ? 15 : 16,
+  };
 
   return (
-    <LinearGradient
-      colors={['#051810', '#0A2D20', '#03120B']}
-      style={styles.container}
-    >
+    <View style={styles.root}>
       <StatusBar style="light" />
+      <BlurView
+        intensity={Platform.OS === 'ios' ? 45 : 75}
+        tint="dark"
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={[StyleSheet.absoluteFill, styles.scrim]} />
 
-      <View
-        style={[
-          styles.contentWrap,
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top + 16, 44),
-            paddingBottom: Math.max(insets.bottom + 16, 28),
+            paddingTop: Math.max(insets.top + 16, 24),
+            paddingBottom: Math.max(insets.bottom + 16, 24),
+            paddingLeft: Math.max(insets.left, horizontalPad),
+            paddingRight: Math.max(insets.right, horizontalPad),
           },
         ]}
-      >
-        {/* Top Header Tag */}
-        <VStack align="center" gap={4} style={styles.topHeader}>
-          <HStack align="center" gap={6}>
-            <Ionicons name="sunny-outline" size={14} color={amberSolid} />
-            <Text style={[styles.headerTag, { color: amberSolid }]}>
-              ROUTINE SATHY
-            </Text>
-          </HStack>
-          <Text style={styles.dateText}>{dateString}</Text>
-        </VStack>
+        showsVerticalScrollIndicator={false}
+        bounces={false}>
+        <View style={[styles.contentWrap, { maxWidth: containerMaxWidth }]}>
+          <AlarmSunOrb
+            orbSize={orbSize}
+            glowSize={glowSize}
+            iconSize={orbIconSize}
+            accentColor={amberSolid}
+            iconColor={darkForest}
+            pulseScale={pulseScale}
+            pulseGlow={pulseGlow}
+            compact={isShortScreen}
+          />
 
-        {/* Center Section: Glowing Sunrise Emblem & Live Digital Clock */}
-        <VStack align="center" gap={20} style={styles.centerClockGroup}>
-          <View style={styles.orbWrapper}>
-            {/* Outer expanding glow ring */}
-            <Animated.View style={[styles.glowRing, animatedGlowStyle]} />
+          <Text
+            style={[styles.subtitleText, { fontSize: isSmallPhone ? 13 : 14 }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit>
+            Wake-up alarm · {dateString}
+          </Text>
 
-            {/* Pulsing center sun orb */}
-            <Animated.View style={[styles.sunriseOrb, animatedOrbStyle]}>
-              <LinearGradient
-                colors={['#FCD34D', '#F59E0B', '#D97706']}
-                style={styles.orbGradient}
-              >
-                <Ionicons name="sunny" size={44} color={darkForest} />
-              </LinearGradient>
-            </Animated.View>
+          <Text
+            style={[
+              styles.clockDigits,
+              { fontSize: clockFontSize, lineHeight: clockFontSize + 6 },
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit>
+            {timeString}
+          </Text>
+
+          <Text
+            style={[
+              styles.greetingText,
+              {
+                color: amberSolid,
+                fontSize: isSmallPhone ? 16 : isTablet ? 20 : 18,
+                marginBottom: isShortScreen ? PrimitiveTokens.space[4] : PrimitiveTokens.space[6],
+              },
+            ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit>
+            {greetingText}
+          </Text>
+
+          <View style={styles.actionsBlock}>
+            {config.mission === 'water' ? (
+              <VStack align="center" gap={isShortScreen ? 10 : 14} style={styles.fullWidth}>
+                <AlarmMissionHeader
+                  icon="water"
+                  iconColor={PrimitiveTokens.color.sky[400]}
+                  label="Drink a glass of water to stop"
+                />
+
+                <Button
+                  title="I drank water"
+                  onPress={handleNormalDismiss}
+                  variant="primary"
+                  size="lg"
+                  pill={false}
+                  fullWidth
+                  haptic={false}
+                  style={primaryBtnStyle}
+                  textStyle={primaryBtnTextStyle}
+                  accessibilityLabel="I drank water"
+                />
+
+                <AlarmSubActions
+                  canSnooze={canSnooze}
+                  snoozeMinutes={config.snoozeMinutes || 5}
+                  snoozesLeft={snoozesLeft}
+                  maxSnoozes={maxSnoozes}
+                  onSnooze={handleSnooze}
+                  onSkip={handleNormalDismiss}
+                  skipLabel="Just stop"
+                  buttonHeight={secondaryBtnHeight}
+                  fontSize={secondaryFontSize}
+                />
+              </VStack>
+            ) : config.mission === 'math' ? (
+              <VStack align="center" gap={isShortScreen ? 10 : 14} style={styles.fullWidth}>
+                <AlarmMissionHeader
+                  icon="bulb"
+                  iconColor={amberSolid}
+                  label="Solve to stop alarm"
+                />
+
+                <View style={styles.mathBox}>
+                  <Text style={[styles.mathQuestion, { fontSize: isSmallPhone ? 26 : 30 }]}>
+                    {mathProblem.q} = ?
+                  </Text>
+                </View>
+
+                {mathError && (
+                  <Text style={styles.mathErrorText}>Wrong answer — try again</Text>
+                )}
+
+                <HStack gap={8} style={styles.fullWidth}>
+                  {mathProblem.options.map((opt, idx) => (
+                    <Pressable
+                      key={idx}
+                      onPress={() => handleMathAnswer(opt)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Answer ${opt}`}
+                      style={({ pressed }) => [
+                        styles.mathOptionPad,
+                        { minHeight: secondaryBtnHeight + 2 },
+                        pressed && { opacity: 0.75, backgroundColor: 'rgba(255, 255, 255, 0.18)' },
+                      ]}>
+                      <Text style={styles.mathOptionText}>{opt}</Text>
+                    </Pressable>
+                  ))}
+                </HStack>
+
+                <AlarmSubActions
+                  canSnooze={canSnooze}
+                  snoozeMinutes={config.snoozeMinutes || 5}
+                  snoozesLeft={snoozesLeft}
+                  maxSnoozes={maxSnoozes}
+                  onSnooze={handleSnooze}
+                  onSkip={handleNormalDismiss}
+                  skipLabel="Just stop"
+                  buttonHeight={secondaryBtnHeight}
+                  fontSize={secondaryFontSize}
+                />
+              </VStack>
+            ) : (
+              <VStack align="center" gap={12} style={styles.fullWidth}>
+                <Button
+                  title="I'm awake"
+                  onPress={handleNormalDismiss}
+                  variant="primary"
+                  size="lg"
+                  pill={false}
+                  fullWidth
+                  haptic={false}
+                  style={primaryBtnStyle}
+                  textStyle={primaryBtnTextStyle}
+                  accessibilityLabel="Stop alarm"
+                />
+
+                {canSnooze && (
+                  <Button
+                    title={`Snooze ${config.snoozeMinutes || 5} min${
+                      snoozesLeft < maxSnoozes ? ` (${snoozesLeft})` : ''
+                    }`}
+                    onPress={handleSnooze}
+                    variant="glass"
+                    size="md"
+                    pill={false}
+                    fullWidth
+                    haptic={false}
+                    style={[styles.secondaryBtnFull, { height: secondaryBtnHeight }]}
+                    textStyle={[styles.secondaryBtnText, { fontSize: secondaryFontSize }]}
+                    accessibilityLabel={`Snooze ${config.snoozeMinutes || 5} min`}
+                  />
+                )}
+              </VStack>
+            )}
           </View>
-
-          {/* Large, Beautiful Digital Clock Display */}
-          <VStack align="center" gap={4}>
-            <HStack align="flex-end" justify="center" gap={6}>
-              <Text style={styles.clockDigits}>{timeString}</Text>
-              <Text style={styles.clockAmPm}>{ampmString}</Text>
-            </HStack>
-            <Text style={styles.morningGreeting}>
-              Good morning! Time to start your day.
-            </Text>
-          </VStack>
-        </VStack>
-
-        {/* Bottom Interactive Action Card */}
-        <View style={styles.actionCard}>
-          {/* ========================================================
-              CASE 1: WATER CHALLENGE
-              ======================================================== */}
-          {config.mission === 'water' ? (
-            <VStack align="center" gap={12} style={{ width: '100%' }}>
-              <HStack align="center" gap={6}>
-                <Ionicons name="water" size={18} color="#38BDF8" />
-                <Text style={styles.missionTitle}>Drink 1 Glass of Water</Text>
-              </HStack>
-
-              <Text style={styles.missionHint}>
-                Drink 250ml water to silence alarm & log hydration
-              </Text>
-
-              {/* Primary Stop & Log Button */}
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={handleWaterDismiss}
-                style={styles.primaryActionBtn}
-              >
-                <LinearGradient
-                  colors={['#FDE68A', '#F59E0B']}
-                  style={styles.btnGradient}
-                >
-                  <Ionicons name="water" size={20} color={darkForest} />
-                  <Text style={[styles.btnText, { color: darkForest }]}>
-                    I Drank Water (Stop Alarm)
-                  </Text>
-                </LinearGradient>
-              </TouchableOpacity>
-
-              {/* Snooze & Skip Row */}
-              <HStack justify="space-between" align="center" style={styles.subActionsRow}>
-                <TouchableOpacity
-                  onPress={canSnooze ? handleSnooze : undefined}
-                  disabled={!canSnooze}
-                  hitSlop={8}
-                  style={[styles.secondaryPill, !canSnooze && { opacity: 0.4 }]}
-                >
-                  <Ionicons name="time-outline" size={14} color="#CBD5E1" />
-                  <Text style={styles.secondaryPillText}>
-                    {canSnooze ? `Snooze (${config.snoozeMinutes || 5}m)` : 'No snoozes'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={handleNormalDismiss}
-                  hitSlop={8}
-                  style={styles.secondaryPill}
-                >
-                  <Text style={styles.secondaryPillText}>Just Stop</Text>
-                </TouchableOpacity>
-              </HStack>
-            </VStack>
-          ) : config.mission === 'math' ? (
-            /* ========================================================
-                CASE 2: MATH CHALLENGE
-                ======================================================== */
-            <VStack align="center" gap={12} style={{ width: '100%' }}>
-              <Text style={styles.missionTitle}>Solve to Stop Alarm</Text>
-              <Text style={styles.mathQuestion}>{mathProblem.q} = ?</Text>
-
-              {mathError && (
-                <Text style={styles.mathErrorText}>Wrong sum! Try again.</Text>
-              )}
-
-              {/* 4 Answer Option Pads */}
-              <HStack gap={8} style={{ width: '100%' }}>
-                {mathProblem.options.map((opt, idx) => (
-                  <TouchableOpacity
-                    key={idx}
-                    onPress={() => handleMathAnswer(opt)}
-                    style={styles.mathOptionPad}
-                  >
-                    <Text style={styles.mathOptionText}>{opt}</Text>
-                  </TouchableOpacity>
-                ))}
-              </HStack>
-
-              {/* Snooze & Skip */}
-              <HStack justify="space-between" align="center" style={styles.subActionsRow}>
-                <TouchableOpacity
-                  onPress={canSnooze ? handleSnooze : undefined}
-                  disabled={!canSnooze}
-                  hitSlop={8}
-                  style={[styles.secondaryPill, !canSnooze && { opacity: 0.4 }]}
-                >
-                  <Ionicons name="time-outline" size={14} color="#CBD5E1" />
-                  <Text style={styles.secondaryPillText}>
-                    {canSnooze ? `Snooze (${config.snoozeMinutes || 5}m)` : 'No snoozes'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={handleNormalDismiss}
-                  hitSlop={8}
-                  style={styles.secondaryPill}
-                >
-                  <Text style={styles.secondaryPillText}>Skip & Stop</Text>
-                </TouchableOpacity>
-              </HStack>
-            </VStack>
-          ) : (
-            /* ========================================================
-                CASE 3: NORMAL 1-TAP ALARM
-                ======================================================== */
-            <VStack align="center" gap={12} style={{ width: '100%' }}>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={handleNormalDismiss}
-                style={styles.primaryActionBtn}
-              >
-                <LinearGradient
-                  colors={['#FDE68A', '#F59E0B']}
-                  style={styles.btnGradient}
-                >
-                  <Ionicons name="sunny" size={22} color={darkForest} />
-                  <Text style={[styles.btnText, { color: darkForest }]}>
-                    Stop Alarm
-                  </Text>
-                </LinearGradient>
-              </TouchableOpacity>
-
-              {/* Snooze Button */}
-              {canSnooze && (
-                <TouchableOpacity
-                  onPress={handleSnooze}
-                  hitSlop={8}
-                  style={styles.snoozePill}
-                >
-                  <Ionicons name="time-outline" size={15} color="#CBD5E1" />
-                  <Text style={styles.snoozePillText}>
-                    Snooze for {config.snoozeMinutes || 5} mins
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </VStack>
-          )}
         </View>
-      </View>
-    </LinearGradient>
+      </ScrollView>
+    </View>
   );
 }
 
-// ----------------------------------------------------------------------------
-// Exported Modal Wrapper
-// ----------------------------------------------------------------------------
 export function AlarmRingingModal({ onWakeCompleted }: AlarmRingingModalProps) {
   const { isRinging } = useAlarmContext();
 
   if (!isRinging) return null;
 
   return (
-    <Modal visible={isRinging} animationType="fade" transparent={false} statusBarTranslucent>
+    <Modal visible={isRinging} animationType="fade" transparent statusBarTranslucent>
       <AlarmRingingContent onWakeCompleted={onWakeCompleted} />
     </Modal>
   );
 }
 
-// ----------------------------------------------------------------------------
-// Styles
-// ----------------------------------------------------------------------------
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
+  },
+  scrim: {
+    backgroundColor: 'rgba(4, 22, 14, 0.82)',
+  },
+  scroll: {
+    flex: 1,
+    width: '100%',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   contentWrap: {
-    flex: 1,
-    paddingHorizontal: 20,
-    justifyContent: 'space-between',
+    width: '100%',
     alignItems: 'center',
-  },
-  topHeader: {
-    alignItems: 'center',
-    marginTop: 6,
-  },
-  headerTag: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-  },
-  dateText: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.7)',
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  centerClockGroup: {
-    alignItems: 'center',
-    marginVertical: 'auto',
+    justifyContent: 'center',
   },
   orbWrapper: {
-    width: 110,
-    height: 110,
     alignItems: 'center',
     justifyContent: 'center',
   },
   glowRing: {
     position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(245, 158, 11, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.35)',
+    backgroundColor: 'rgba(251, 191, 36, 0.18)',
   },
   sunriseOrb: {
-    width: 86,
-    height: 86,
-    borderRadius: 43,
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
-  },
-  orbGradient: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 43,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  subtitleText: {
+    fontFamily: PrimitiveTokens.font.family.semibold,
+    color: 'rgba(255, 255, 255, 0.82)',
+    marginBottom: PrimitiveTokens.space[1],
+    textAlign: 'center',
   },
   clockDigits: {
-    fontSize: 54,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    letterSpacing: -1,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+    color: PrimitiveTokens.color.neutral[0],
+    letterSpacing: -2,
     fontVariant: ['tabular-nums'],
-    lineHeight: 60,
-  },
-  clockAmPm: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: 'rgba(255, 255, 255, 0.8)',
-    marginBottom: 8,
-    marginLeft: 2,
-  },
-  morningGreeting: {
-    fontSize: 14,
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontWeight: '500',
+    includeFontPadding: false,
     textAlign: 'center',
   },
-  actionCard: {
+  greetingText: {
+    fontFamily: PrimitiveTokens.font.family.bold,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  actionsBlock: {
     width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 22,
-    padding: 18,
+    alignItems: 'center',
+  },
+  fullWidth: {
+    width: '100%',
+  },
+  missionLine: {
+    fontSize: 14,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    color: 'rgba(255, 255, 255, 0.86)',
+    textAlign: 'center',
+  },
+  secondaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
-    alignItems: 'center',
   },
-  missionTitle: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  missionHint: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: -4,
-  },
-  primaryActionBtn: {
-    width: '100%',
+  secondaryBtnFull: {
     borderRadius: 14,
-    overflow: 'hidden',
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  btnGradient: {
-    paddingVertical: 15,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  btnText: {
-    fontWeight: '800',
-    fontSize: 15,
-  },
-  subActionsRow: {
-    width: '100%',
-    marginTop: 4,
-  },
-  secondaryPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
-  secondaryPillText: {
-    color: '#E2E8F0',
-    fontSize: 12,
-    fontWeight: '600',
+  secondaryBtnText: {
+    color: PrimitiveTokens.color.neutral[0],
+    fontFamily: PrimitiveTokens.font.family.semibold,
+  },
+  mathBox: {
+    width: '100%',
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
   },
   mathQuestion: {
-    fontSize: 34,
-    fontWeight: '900',
-    color: '#FFFFFF',
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+    color: PrimitiveTokens.color.neutral[0],
     letterSpacing: 1,
+    fontVariant: ['tabular-nums'],
   },
   mathErrorText: {
-    color: '#F87171',
+    color: PrimitiveTokens.color.rose[400],
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: PrimitiveTokens.font.family.bold,
   },
   mathOptionPad: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    paddingVertical: 12,
-    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   mathOptionText: {
-    color: '#FFFFFF',
-    fontWeight: '800',
+    color: PrimitiveTokens.color.neutral[0],
+    fontFamily: PrimitiveTokens.font.family.extrabold,
     fontSize: 18,
-  },
-  snoozePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    width: '100%',
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  snoozePillText: {
-    color: '#E2E8F0',
-    fontSize: 13,
-    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 });

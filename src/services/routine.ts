@@ -8,6 +8,16 @@ import type {
   UserGoals,
 } from '@/types/routine';
 
+let routineMutationSeq = 0;
+
+export function getRoutineMutationSeq(): number {
+  return routineMutationSeq;
+}
+
+function markRoutineMutated(): void {
+  routineMutationSeq += 1;
+}
+
 export function getTodayDateString(): string {
   return formatLocalDate(new Date());
 }
@@ -85,6 +95,7 @@ export const routineService = {
       payload,
       requestConfig
     );
+    markRoutineMutated();
     return response.data.data;
   },
 
@@ -113,6 +124,7 @@ export const routineService = {
       { habits },
       requestConfig
     );
+    markRoutineMutated();
     return response.data.habits || [];
   },
 
@@ -147,6 +159,7 @@ export const routineService = {
       goals,
       requestConfig
     );
+    markRoutineMutated();
     return response.data.goals;
   },
 

@@ -1,11 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { ScaledText as Text } from '@/components/ui/Text';
-import { Ionicons } from '@expo/vector-icons';
-import { Badge } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
-import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
 
 export interface DailyGoalsSectionProps {
   theme: ReturnType<typeof useTheme>;
@@ -34,9 +31,6 @@ export function DailyGoalsSection({
   onAlarmSettings,
   children,
 }: DailyGoalsSectionProps) {
-  const { width } = useWindowDimensions();
-  const isTablet = width >= 768;
-
   return (
     <View style={styles.anchorsGroup}>
       <View style={styles.sectionHeadingRow}>

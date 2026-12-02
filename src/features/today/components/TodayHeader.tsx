@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Platform,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { ScaledText as Text } from '@/components/ui/Text';

@@ -10,11 +10,11 @@ import { useRouter } from 'expo-router';
 
 export interface HabitsSectionProps {
   theme: ReturnType<typeof useTheme>;
-  sortedActivities: Array<{
+  sortedActivities: {
     activityId: string;
     name: string;
     value: string | number | boolean;
-  }>;
+  }[];
   totalHabits: number;
   completedHabits: number;
   handleToggleHabit: (id: string, val: boolean) => void;

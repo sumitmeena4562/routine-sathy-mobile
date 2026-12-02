@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -70,8 +70,6 @@ export const TimeWheelPicker = memo(function TimeWheelPicker({
   const leadOffset = wrapCount;
   const lastHapticIdxRef = useRef<number>(leadOffset + selectedIndex);
 
-  const [scrollPosition, setScrollPosition] = useState<number>(0);
-
   useEffect(() => {
     if (!isDraggingRef.current) {
       lastHapticIdxRef.current = leadOffset + selectedIndex;
@@ -79,7 +77,6 @@ export const TimeWheelPicker = memo(function TimeWheelPicker({
         y: (leadOffset + selectedIndex) * itemHeight,
         animated: false,
       });
-      setScrollPosition((leadOffset + selectedIndex) * itemHeight);
     }
   }, [selectedIndex, leadOffset, itemHeight]);
 
@@ -99,7 +96,6 @@ export const TimeWheelPicker = memo(function TimeWheelPicker({
           Haptics.selectionAsync().catch(() => {});
         }
       }
-      setScrollPosition(e.nativeEvent.contentOffset.y);
     },
     [renderedItems.length, itemHeight]
   );

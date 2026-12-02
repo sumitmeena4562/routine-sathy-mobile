@@ -21,6 +21,7 @@ import { OnboardingProvider } from '@/context/OnboardingContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { AlarmProvider } from '@/context/AlarmContext';
 import { AlarmRingingModal } from '@/components/ui/AlarmRingingModal';
+import { AppUpdatePrompt } from '@/components/ui/AppUpdatePrompt';
 import { AppErrorBoundary, ExpoRouterErrorBoundary } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
@@ -81,6 +82,7 @@ function RootNavigator() {
         <Stack.Screen name="+not-found" options={{ headerShown: false }} />
       </Stack>
       <AlarmRingingModal />
+      <AppUpdatePrompt />
     </ThemeProvider>
   );
 }

@@ -68,10 +68,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function initAuth() {
       try {
-        const savedToken = await authService.getSavedToken();
-        const savedUser = await authService.getSavedUser();
+        const savedSession = await authService.getSession();
+        const savedToken = savedSession?.token;
+        const savedUser = savedSession?.user;
 
-        if (savedToken && savedUser && savedUser._id) {
+        if (savedSession && savedToken && savedUser && savedUser._id) {
           const initialUserId = savedUser._id;
           const initialToken = savedToken;
 
@@ -105,7 +106,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 activeSessionRef.current.token === initialToken
               ) {
                 activeSessionRef.current = null;
-                await authService.clearSession();
+                await authService.clearSession().catch(() => {});
                 setToken(null);
                 setUser(null);
                 try {
@@ -118,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
       } catch {
-        // Fallback
+        // Storage/session retrieval error -> remain unauthenticated cleanly
       } finally {
         if (!isCancelled) {
           setIsLoading(false);

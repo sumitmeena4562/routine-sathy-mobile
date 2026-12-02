@@ -84,9 +84,18 @@ export const Text: React.FC<TextProps> = ({
   );
 };
 
+export const ScaledText: React.FC<RNTextProps> = ({
+  maxFontSizeMultiplier = 1.3,
+  style,
+  ...rest
+}) => <RNText maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.scaledBase, style]} {...rest} />;
+
 const styles = StyleSheet.create({
   base: {
     fontFamily: PrimitiveTokens.font.family.regular,
+    includeFontPadding: false,
+  },
+  scaledBase: {
     includeFontPadding: false,
   },
   tabular: {

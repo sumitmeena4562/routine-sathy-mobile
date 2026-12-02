@@ -44,6 +44,16 @@ export function getLegacyNotifCleanupKey(): string {
   return LEGACY_NOTIF_CLEANUP_KEY;
 }
 
+function getIosAlarmSound(sound?: CircadianAlarmConfig['sound']): string | true {
+  const soundFileMap: Record<string, string> = {
+    'sunrise-forest': 'sunrise_forest.wav',
+    'ocean-waves': 'ocean_waves.wav',
+    'zen-bowl': 'zen_bowl.wav',
+    'energetic-dawn': 'energetic_dawn.wav',
+  };
+  return (sound && soundFileMap[sound]) || true;
+}
+
 function getValidOwnerIdFromData(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const raw = (data as Record<string, unknown>).ownerId;
@@ -209,6 +219,30 @@ class AlarmSchedulerService {
         finalStatus = status;
       }
       return finalStatus === 'granted';
+    } catch {
+      return false;
+    }
+  }
+
+  async hasExactAlarmPermission(): Promise<boolean> {
+    if (Platform.OS !== 'android') return true;
+    try {
+      const notif = getNotifications();
+      if (!notif?.getExactAlarmPermissionsAsync) return true;
+      const res = await notif.getExactAlarmPermissionsAsync();
+      return res?.status === 'granted' || Boolean(res?.granted);
+    } catch {
+      return true;
+    }
+  }
+
+  async requestExactAlarmPermission(): Promise<boolean> {
+    if (Platform.OS !== 'android') return true;
+    try {
+      const notif = getNotifications();
+      if (!notif?.requestExactAlarmPermissionsAsync) return true;
+      const res = await notif.requestExactAlarmPermissionsAsync();
+      return res?.status === 'granted' || Boolean(res?.granted);
     } catch {
       return false;
     }
@@ -548,7 +582,13 @@ class AlarmSchedulerService {
   async syncScheduledAlarms(
     config: CircadianAlarmConfig,
     options?: { ownerId?: string; epoch?: number }
-  ): Promise<{ nextAlarm: Date | null; nextBedtime: Date | null }> {
+  ): Promise<{
+    nextAlarm: Date | null;
+    nextBedtime: Date | null;
+    permissionDenied?: boolean;
+    exactAlarmDenied?: boolean;
+    error?: string | null;
+  }> {
     const capturedEpoch = options?.epoch ?? this.notificationEpoch;
     return this.enqueueNotificationOp(async () => {
       await this.cleanupLegacyNotificationsUnlocked();
@@ -579,10 +619,17 @@ class AlarmSchedulerService {
 
       const hasPermission = await this.requestPermissions();
       if (!hasPermission || capturedEpoch !== this.notificationEpoch) {
-        return { nextAlarm: null, nextBedtime: null };
+        return {
+          nextAlarm: null,
+          nextBedtime: null,
+          permissionDenied: !hasPermission,
+        };
       }
 
-      const { getNextAlarmDate, calculateSleepCycles } = await import('../utils/circadianAlarm');
+      const hasExactAlarm = await this.hasExactAlarmPermission();
+      const { getNextAlarmDate, calculateSleepCycles, formatAlarmTime12hr } = await import(
+        '../utils/circadianAlarm'
+      );
       const postPermOwner = await resolveVerifiedAlarmOwnerId(ownerId);
       if (!postPermOwner || capturedEpoch !== this.notificationEpoch) {
         return { nextAlarm: null, nextBedtime: null };
@@ -590,38 +637,51 @@ class AlarmSchedulerService {
 
       const nextAlarmDate = getNextAlarmDate(config);
       let nextBedtimeDate: Date | null = null;
+      let scheduleError: string | null = null;
 
       if (nextAlarmDate) {
         const notif = getNotifications();
         if (notif?.scheduleNotificationAsync) {
-          try {
-            // Schedule Morning Anchor Alarm
-            await notif.scheduleNotificationAsync({
-              content: {
-                title: '🌅 Morning Anchor Alarm',
-                body: config.mission === 'water'
-                  ? 'Good morning! Drink 1 glass of water to silence the alarm & log 250ml.'
-                  : 'Good morning! Time to anchor your circadian rhythm.',
-                sound: true,
-                priority: notif.AndroidNotificationPriority?.MAX,
-                data: {
-                  type: ALARM_NOTIFICATION_TAG,
-                  ownerId: postPermOwner,
-                  time: config.time,
-                  sound: config.sound,
-                  mission: config.mission,
-                  gradualRamp: config.gradualRampMinutes,
+          const [hStr, mStr] = (config.time || '06:00').split(':');
+          const targetHour = Math.max(0, Math.min(23, parseInt(hStr, 10) || 6));
+          const targetMinute = Math.max(0, Math.min(59, parseInt(mStr, 10) || 0));
+          const iosSound = getIosAlarmSound(config.sound);
+
+          const activeDays = Array.isArray(config.days) && config.days.length > 0 ? config.days : [];
+          for (const day of activeDays) {
+            try {
+              await notif.scheduleNotificationAsync({
+                content: {
+                  title: '🌅 Morning Anchor Alarm',
+                  body:
+                    config.mission === 'water'
+                      ? 'Good morning! Drink 1 glass of water to start your day.'
+                      : 'Good morning! Time to anchor your circadian rhythm.',
+                  sound: Platform.OS === 'ios' ? iosSound : true,
+                  interruptionLevel: 'timeSensitive',
+                  priority: notif.AndroidNotificationPriority?.MAX,
+                  data: {
+                    type: ALARM_NOTIFICATION_TAG,
+                    ownerId: postPermOwner,
+                    time: config.time,
+                    sound: config.sound,
+                    mission: config.mission,
+                    gradualRamp: config.gradualRampMinutes,
+                  },
                 },
-              },
-              trigger: {
-                type: notif.SchedulableTriggerInputTypes?.DATE ?? 'date',
-                date: nextAlarmDate,
-                channelId: 'circadian-alarm',
-                delivery: 'alarmClock',
-              },
-            });
-          } catch {
-            // Schedule fallback
+                trigger: {
+                  type: notif.SchedulableTriggerInputTypes?.WEEKLY ?? 'weekly',
+                  weekday: day + 1, // 1=Sun .. 7=Sat
+                  hour: targetHour,
+                  minute: targetMinute,
+                  channelId: 'circadian-alarm',
+                  delivery: 'alarmClock',
+                },
+              });
+            } catch (err: unknown) {
+              scheduleError =
+                err instanceof Error ? err.message : 'Failed to schedule alarm notification';
+            }
           }
 
           const postMorningOwner = await resolveVerifiedAlarmOwnerId(postPermOwner);
@@ -657,7 +717,7 @@ class AlarmSchedulerService {
                   await notif.scheduleNotificationAsync({
                     content: {
                       title: '🌙 Circadian Bedtime Wind-Down',
-                      body: `Sleep by ${optimal.bedtime} to catch 5 full REM sleep cycles before your ${config.time} AM anchor.`,
+                      body: `Sleep by ${formatAlarmTime12hr(optimal.bedtime)} to catch 5 full REM sleep cycles before your ${formatAlarmTime12hr(config.time)} anchor.`,
                       sound: true,
                       data: {
                         type: BEDTIME_NOTIFICATION_TAG,
@@ -689,7 +749,12 @@ class AlarmSchedulerService {
         }
       }
 
-      return { nextAlarm: nextAlarmDate, nextBedtime: nextBedtimeDate };
+      return {
+        nextAlarm: nextAlarmDate,
+        nextBedtime: nextBedtimeDate,
+        exactAlarmDenied: !hasExactAlarm,
+        error: scheduleError,
+      };
     });
   }
 
@@ -719,13 +784,14 @@ class AlarmSchedulerService {
           content: {
             title: '⏰ Alarm Snooze',
             body: `Your ${minutes}-minute circadian snooze is up! Time to get moving.`,
-            sound: true,
+            sound: Platform.OS === 'ios' ? getIosAlarmSound(config.sound) : true,
             priority: notif.AndroidNotificationPriority?.MAX,
             data: {
               type: ALARM_NOTIFICATION_TAG,
               ownerId,
               sound: config.sound,
               mission: config.mission,
+              isSnooze: true,
             },
           },
           trigger: {

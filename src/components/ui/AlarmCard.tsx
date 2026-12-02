@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, View, Pressable, Switch, Text, Platform } from 'react-native';
+import { StyleSheet, View, Pressable } from 'react-native';
+import { ScaledText as Text } from '@/components/ui/Text';
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/hooks/use-theme';
 import { useAlarmContext } from '@/context/AlarmContext';
 import { PrimitiveTokens, TypographyScale } from '@/theme/tokens.generated';
@@ -17,16 +18,10 @@ export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) 
   const { config, toggleAlarm, countdownText } = useAlarmContext();
 
   const handleToggle = (val: boolean) => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
     toggleAlarm(val);
   };
 
   const handleCardPress = () => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
     onOpenSettings();
   };
 
@@ -50,66 +45,99 @@ export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) 
         onPress={handleCardPress}
         accessibilityRole="button"
         accessibilityLabel="Customize Circadian Wake Alarm"
-        style={({ pressed }) => [styles.anchorLeft, pressed && { opacity: 0.75 }]}
+        style={({ pressed }) => [
+          styles.anchorLeft,
+          embedded && styles.embeddedAnchorLeft,
+          pressed && { opacity: 0.75 },
+        ]}
       >
         <View
           style={[
             styles.miniIconTile,
             {
-              backgroundColor: config.enabled ? amberBg : theme.colors.surfaceAlt,
+              width: embedded ? 44 : 36,
+              height: embedded ? 44 : 36,
+              borderRadius: embedded ? 14 : 11,
+              borderWidth: embedded ? 0 : 1,
+              backgroundColor: embedded
+                ? theme.colors.surfaceAlt
+                : config.enabled
+                  ? amberBg
+                  : theme.colors.surfaceAlt,
               borderColor: config.enabled ? amberBorder : theme.colors.borderSubtle,
             },
           ]}
         >
           <Ionicons
             name={config.enabled ? 'alarm' : 'alarm-outline'}
-            size={16}
-            color={config.enabled ? amberText : theme.colors.textMuted}
+            size={embedded ? 20 : 16}
+            color={
+              embedded
+                ? config.enabled
+                  ? theme.colors.error
+                  : theme.colors.textMuted
+                : config.enabled
+                  ? amberText
+                  : theme.colors.textMuted
+            }
           />
         </View>
 
         <View style={styles.anchorDetails}>
           <View style={styles.anchorTitleRow}>
-            <Text style={[styles.alarmTitle, { color: theme.colors.text }]}>
-              Circadian Alarm
-            </Text>
-            <View
+            <Text
               style={[
-                styles.timeBadge,
-                {
-                  backgroundColor: config.enabled ? amberBg : theme.colors.surfaceAlt,
-                  borderColor: config.enabled ? amberBorder : theme.colors.borderSubtle,
-                },
+                embedded ? styles.embeddedAlarmTitle : styles.alarmTitle,
+                { color: theme.colors.text },
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
             >
-              <Text
-                style={[
-                  styles.timeBadgeText,
-                  { color: config.enabled ? amberText : theme.colors.textMuted },
-                ]}
-              >
-                {formattedTime}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} style={{ marginLeft: 2 }} />
+              {embedded ? `Alarm · ${formattedTime}` : 'Circadian Alarm'}
+            </Text>
+            {!embedded && (
+              <>
+                <View
+                  style={[
+                    styles.timeBadge,
+                    {
+                      backgroundColor: config.enabled ? amberBg : theme.colors.surfaceAlt,
+                      borderColor: config.enabled ? amberBorder : theme.colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.timeBadgeText,
+                      { color: config.enabled ? amberText : theme.colors.textMuted },
+                    ]}
+                  >
+                    {formattedTime}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} style={{ marginLeft: 2 }} />
+              </>
+            )}
           </View>
 
-          <Text style={[styles.anchorMeta, { color: theme.colors.textSecondary }]}>
-            {config.enabled ? `🔔 ${countdownText}` : 'Alarm is turned off'}
+          <Text
+            style={[
+              embedded ? styles.embeddedAnchorMeta : styles.anchorMeta,
+              { color: theme.colors.textSecondary },
+            ]}
+          >
+            {config.enabled ? countdownText : 'Alarm off'}
           </Text>
         </View>
       </Pressable>
 
       {/* Right toggle */}
       <View style={styles.rightControls}>
-        <Switch
+        <ToggleSwitch
           value={config.enabled}
           onValueChange={handleToggle}
-          trackColor={{
-            false: theme.colors.surfaceAlt,
-            true: PrimitiveTokens.color.amber[400],
-          }}
-          thumbColor={config.enabled ? '#FFFFFF' : theme.colors.textMuted}
+          accessibilityLabel="Toggle alarm"
         />
       </View>
     </View>
@@ -121,8 +149,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 8,
-    paddingBottom: 2,
     width: '100%',
   },
   standaloneCard: {
@@ -140,6 +166,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingRight: 8,
+  },
+  embeddedAnchorLeft: {
+    gap: PrimitiveTokens.space[3],
+    paddingRight: PrimitiveTokens.space[3],
   },
   miniIconTile: {
     width: 32,
@@ -162,6 +192,12 @@ const styles = StyleSheet.create({
     lineHeight: TypographyScale.caption.lineHeight,
     fontWeight: '700',
   },
+  embeddedAlarmTitle: {
+    fontSize: 16,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    lineHeight: 22,
+    includeFontPadding: false,
+  },
   timeBadge: {
     paddingHorizontal: 6,
     paddingVertical: 1,
@@ -178,6 +214,12 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     marginTop: 1,
     fontWeight: '500',
+  },
+  embeddedAnchorMeta: {
+    fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    lineHeight: 18,
+    marginTop: 2,
   },
   rightControls: {
     flexDirection: 'row',

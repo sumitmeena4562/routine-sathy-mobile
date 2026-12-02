@@ -71,15 +71,7 @@ export function AlarmCard({ onOpenSettings, embedded = false }: AlarmCardProps) 
           <Ionicons
             name={config.enabled ? 'alarm' : 'alarm-outline'}
             size={embedded ? 20 : 16}
-            color={
-              embedded
-                ? config.enabled
-                  ? theme.colors.error
-                  : theme.colors.textMuted
-                : config.enabled
-                  ? amberText
-                  : theme.colors.textMuted
-            }
+            color={config.enabled ? amberText : theme.colors.textMuted}
           />
         </View>
 

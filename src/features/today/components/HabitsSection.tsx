@@ -4,7 +4,7 @@ import { ScaledText as Text } from '@/components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { HabitCheckControl } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
-import { PrimitiveTokens } from '@/theme/tokens.generated';
+import { PrimitiveTokens, TypographyScale } from '@/theme/tokens.generated';
 import { cleanHabitName, getHabitBrandMeta } from '@/constants/habits';
 import { useRouter } from 'expo-router';
 
@@ -59,8 +59,7 @@ export function HabitsSection({
           style={[
             styles.sectionCountText,
             {
-              color:
-                completedHabits > 0 ? theme.colors.success : theme.colors.textMuted,
+              color: completedHabits > 0 ? theme.colors.success : theme.colors.textMuted,
             },
           ]}>
           {completedHabits} of {totalHabits} completed
@@ -152,14 +151,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 20,
-    marginBottom: 10,
-    paddingHorizontal: 2,
+    marginTop: PrimitiveTokens.space[5],
+    marginBottom: PrimitiveTokens.space['2_5'],
+    paddingHorizontal: PrimitiveTokens.space[1],
   },
   habitsHeadingLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: PrimitiveTokens.space[2],
   },
   sectionHeading: {
     fontSize: 12,
@@ -171,9 +170,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
+    paddingHorizontal: PrimitiveTokens.space[2],
     paddingVertical: 3,
-    borderRadius: 9999,
+    borderRadius: PrimitiveTokens.radius.full,
     borderWidth: 1,
   },
   manageHabitsText: {
@@ -188,23 +187,23 @@ const styles = StyleSheet.create({
   habitsGroupCard: {
     borderRadius: 20,
     borderWidth: 1,
-    paddingHorizontal: 22,
-    paddingVertical: 4,
+    paddingHorizontal: PrimitiveTokens.space[4],
+    paddingVertical: PrimitiveTokens.space[1],
   },
   habitRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 64,
-    paddingVertical: 8,
-    gap: 12,
+    paddingVertical: PrimitiveTokens.space[2],
+    gap: PrimitiveTokens.space[3],
   },
   habitLeft: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: PrimitiveTokens.space[3],
   },
   habitIconCircle: {
     width: 44,
@@ -224,11 +223,11 @@ const styles = StyleSheet.create({
     height: 1,
   },
   noHabitsBox: {
-    paddingVertical: 20,
+    paddingVertical: PrimitiveTokens.space[5],
     alignItems: 'center',
   },
   noHabitsText: {
-    fontSize: 14,
+    fontSize: TypographyScale.bodySm.fontSize,
     textAlign: 'center',
   },
 });

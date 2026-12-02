@@ -27,5 +27,4 @@ export * from './AlarmCard';
 export * from './AlarmSetupModal';
 export * from './AlarmRingingModal';
 export * from './TimeWheelColumn';
-export * from './TimeWheelPicker';
 export * from './AppErrorBoundary';

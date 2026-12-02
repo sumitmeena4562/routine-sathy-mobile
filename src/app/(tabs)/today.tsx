@@ -1,26 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { ScaledText as Text } from '@/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
 
 import {
-  AlarmCard,
   AlarmSetupModal,
   AmbientAtmosphere,
-  Badge,
   CircadianCelebrationBurst,
-  EmptyState,
-  ErrorState,
   LoadingState,
   Toast,
 } from '@/components/ui';
@@ -28,17 +21,10 @@ import { TodayHeader } from '@/features/today/components/TodayHeader';
 import { DailyGoalsSection } from '@/features/today/components/DailyGoalsSection';
 import { HabitsSection } from '@/features/today/components/HabitsSection';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  PrimitiveTokens,
-  SemanticLightTokens,
-  TypographyScale,
-} from '@/theme/tokens.generated';
-
-import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
+import { PrimitiveTokens } from '@/theme/tokens.generated';
 import { triggerHaptic } from '@/utils/haptics';
 import { WakePickerModal } from '@/features/today/WakePickerModal';
 import { HeroScoreCard } from '@/features/today/HeroScoreCard';
-import { GoalProgressCard } from '@/features/today/GoalProgressCard';
 import { useTodayRoutine } from '@/features/today/useTodayRoutine';
 
 function getTimeGreeting(): string {
@@ -91,9 +77,6 @@ export default function TodayScreen() {
     handleResetWakeUp,
     handleToggleHabit,
   } = useTodayRoutine();
-
-  const [hasError, setHasError] = useState(false);
-  const isEmpty = !loading && !routine && !hasError;
 
   const [showCelebration, setShowCelebration] = useState(false);
   const [showAlarmModal, setShowAlarmModal] = useState(false);
@@ -182,6 +165,7 @@ export default function TodayScreen() {
         firstName={firstName}
         isTablet={isTablet}
         isSmallPhone={isSmallPhone}
+        containerMaxWidth={containerMaxWidth}
         horizontalPadding={horizontalPadding}
         insets={insets}
         onProfilePress={() => router.push('/(tabs)/profile')}
@@ -207,28 +191,8 @@ export default function TodayScreen() {
         ]}>
         {loading ? (
           <LoadingState message="Aligning today's rhythm..." />
-        ) : hasError ? (
-          <ErrorState
-            title="Unable to load today"
-            message="Could not fetch your routine data. Please check your connection and try again."
-            onRetry={() => {
-              setHasError(false);
-              void onRefresh();
-            }}
-            retryTitle="Try Again"
-          />
-        ) : isEmpty ? (
-          <EmptyState
-            title="No routine data yet"
-            description="Start by logging your wake-up time, water intake, and study hours."
-            actionTitle="Set Up Routine"
-            onAction={() => {
-              // Navigation handled by parent via handleLogWakeUp or similar
-            }}
-          />
         ) : (
           <View style={styles.dashboard}>
-            {/* 1. Today's 100 Score Hero Card */}
             <HeroScoreCard
               score={score}
               wakePts={breakdown.wakePts}
@@ -246,222 +210,12 @@ export default function TodayScreen() {
               completedGoalsCount={completedGoalsCount}
               wakeGoalMet={wakeGoalMet}
               wakeLateLabel={wakeLateLabel}
-              isSmallPhone={isSmallPhone}
               openWakePicker={openWakePicker}
               handleLogWakeUp={handleLogWakeUp}
+              handleQuickAddWater={handleQuickAddWater}
+              handleQuickAddStudy={handleQuickAddStudy}
               onAlarmSettings={() => setShowAlarmModal(true)}
-            >
-              {/* Anchor A: Wake-up with Integrated Circadian Alarm */}
-              <View
-                style={[
-                  styles.anchorCardCol,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                  },
-                ]}>
-                <View style={styles.anchorMainRow}>
-                  <Pressable
-                    onPress={openWakePicker}
-                    accessibilityRole="button"
-                    accessibilityLabel="Tap to set or edit wake-up time"
-                    style={({ pressed }) => [styles.anchorLeft, pressed && { opacity: 0.8 }]}>
-                    <View
-                      style={[
-                        styles.anchorIconTile,
-                        {
-                          backgroundColor: theme.isDark
-                            ? theme.colors.surfaceAlt
-                            : SemanticLightTokens.color.bg.tileAmber,
-                        },
-                      ]}>
-                      <Ionicons
-                        name="sunny"
-                        size={20}
-                        color={
-                          theme.isDark
-                            ? PrimitiveTokens.color.amber[400]
-                            : PrimitiveTokens.color.amber[700]
-                        }
-                      />
-                    </View>
-                    <View style={styles.anchorDetails}>
-                      <Text
-                        style={[styles.anchorTitle, { color: theme.colors.text }]}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.85}>
-                        Wake-up
-                        {routine?.wakeUpTime ? (
-                          <Text style={[styles.anchorValueText, { color: theme.colors.text }]}>
-                            {'  '}
-                            {formatWakeTimeDisplay(routine.wakeUpTime)}
-                          </Text>
-                        ) : null}
-                      </Text>
-                      <Text style={[styles.anchorMeta, { color: theme.colors.textSecondary }]}>
-                        Target {formatWakeTimeDisplay(breakdown.targetWakeUp)}
-                      </Text>
-                    </View>
-                  </Pressable>
-
-                  {routine?.wakeUpTime ? (
-                    <Pressable
-                      onPress={openWakePicker}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Wake-up logged at ${formatWakeTimeDisplay(routine.wakeUpTime)}, tap to change`}
-                      style={({ pressed }) => [pressed && { opacity: 0.75 }]}>
-                      <Badge
-                        label={wakeGoalMet ? 'On time ✓' : wakeLateLabel || 'Edit'}
-                        variant={wakeGoalMet ? 'success' : 'error'}
-                        size="sm"
-                      />
-                    </Pressable>
-                  ) : (
-                    <View style={styles.wakeActionRow}>
-                      <Pressable
-                        onPress={() => handleLogWakeUp()}
-                        accessibilityRole="button"
-                        accessibilityLabel="Log awake now"
-                        style={({ pressed }) => [
-                          styles.wakeAwakeBtn,
-                          {
-                            backgroundColor: theme.isDark
-                              ? PrimitiveTokens.color.amber[400]
-                              : PrimitiveTokens.color.amber[500],
-                          },
-                          pressed && { opacity: 0.85 },
-                        ]}>
-                        <Ionicons
-                          name="sunny"
-                          size={15}
-                          color={PrimitiveTokens.color.neutral[950]}
-                        />
-                        <Text
-                          style={[
-                            styles.wakeAwakeBtnText,
-                            { color: PrimitiveTokens.color.neutral[950] },
-                          ]}>
-                          {"I'm Awake"}
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        onPress={openWakePicker}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel="Set custom wake-up time"
-                        style={({ pressed }) => [
-                          styles.wakeCustomBtn,
-                          {
-                            backgroundColor: theme.colors.surfaceAlt,
-                            borderColor: theme.colors.border,
-                          },
-                          pressed && { opacity: 0.75 },
-                        ]}>
-                        <Ionicons
-                          name="time-outline"
-                          size={17}
-                          color={theme.colors.text}
-                        />
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-
-                <View style={[styles.anchorDivider, { backgroundColor: theme.colors.borderSubtle }]} />
-
-                <AlarmCard onOpenSettings={() => setShowAlarmModal(true)} embedded />
-              </View>
-
-              {/* Anchor B: Water Intake */}
-              <GoalProgressCard
-                title="Water"
-                valueLabel={`${Number((routine?.waterIntake ?? 0).toFixed(2))} L`}
-                targetLabel={`Target ${breakdown.targetWater} L`}
-                pts={breakdown.waterPts}
-                maxPts={30}
-                progress={
-                  breakdown.targetWater > 0
-                    ? (routine?.waterIntake ?? 0) / breakdown.targetWater
-                    : 0
-                }
-                iconName="water"
-                iconColor={
-                  theme.isDark ? PrimitiveTokens.color.sky[400] : PrimitiveTokens.color.sky[600]
-                }
-                iconBg={
-                  theme.isDark
-                    ? theme.colors.surfaceAlt
-                    : SemanticLightTokens.color.bg.tileSky
-                }
-                barColor={
-                  theme.isDark ? PrimitiveTokens.color.sky[400] : PrimitiveTokens.color.sky[500]
-                }
-                canDecrement={(routine?.waterIntake ?? 0) > 0}
-                onDecrement={() => handleQuickAddWater(-0.25)}
-                decrementLabel="Decrease 250ml water"
-                actions={[
-                  {
-                    label: '+250 ml',
-                    accessibilityLabel: 'Add 250ml water',
-                    onPress: () => handleQuickAddWater(0.25),
-                  },
-                  {
-                    label: '+500 ml',
-                    accessibilityLabel: 'Add 500ml water',
-                    onPress: () => handleQuickAddWater(0.5),
-                  },
-                ]}
-              />
-
-              {/* Anchor C: Study & Focus */}
-              <GoalProgressCard
-                title="Study & Focus"
-                valueLabel={(() => {
-                  const totalMins = Math.round((routine?.studyHours ?? 0) * 60);
-                  const hrs = Math.floor(totalMins / 60);
-                  const mins = totalMins % 60;
-                  return `${hrs > 0 ? `${hrs}h ` : ''}${mins > 0 || hrs === 0 ? `${mins}m` : ''}`.trim();
-                })()}
-                targetLabel={`Target ${breakdown.targetStudy} h`}
-                pts={breakdown.studyPts}
-                maxPts={40}
-                progress={
-                  breakdown.targetStudy > 0
-                    ? (routine?.studyHours ?? 0) / breakdown.targetStudy
-                    : 0
-                }
-                iconName="book"
-                iconColor={
-                  theme.isDark
-                    ? PrimitiveTokens.color.fern[300]
-                    : PrimitiveTokens.color.indigo[600]
-                }
-                iconBg={
-                  theme.isDark
-                    ? theme.colors.surfaceAlt
-                    : SemanticLightTokens.color.bg.tileIndigo
-                }
-                barColor={theme.colors.success}
-                canDecrement={(routine?.studyHours ?? 0) > 0}
-                onDecrement={() => handleQuickAddStudy(-0.5)}
-                decrementLabel="Decrease 30 minutes study"
-                actions={[
-                  {
-                    label: '+30 min',
-                    accessibilityLabel: 'Add 30 minutes study',
-                    onPress: () => handleQuickAddStudy(0.5),
-                  },
-                  {
-                    label: '+1 hr',
-                    accessibilityLabel: 'Add 1 hour study',
-                    onPress: () => handleQuickAddStudy(1.0),
-                  },
-                ]}
-              />
-            </DailyGoalsSection>
+            />
 
             <HabitsSection
               theme={theme}
@@ -487,33 +241,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  headerBar: {
-    zIndex: 10,
-    paddingBottom: PrimitiveTokens.space[2],
-  },
-  headerBarInner: {
-    width: '100%',
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitleCol: {
-    flex: 1,
-    paddingRight: PrimitiveTokens.space[3],
-  },
-  dateSub: {
-    fontSize: 12,
-    fontFamily: PrimitiveTokens.font.family.bold,
-    lineHeight: 16,
-    letterSpacing: 1.0,
-    textTransform: 'uppercase',
-  },
-  title: {
-    fontFamily: PrimitiveTokens.font.family.extrabold,
-    letterSpacing: -0.5,
-    marginTop: PrimitiveTokens.space['0_5'],
-  },
   scrollContent: {
     width: '100%',
     alignSelf: 'center',
@@ -521,177 +248,5 @@ const styles = StyleSheet.create({
   },
   dashboard: {
     width: '100%',
-  },
-  sectionHeadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: PrimitiveTokens.space[5],
-    marginBottom: PrimitiveTokens.space['2_5'],
-    paddingHorizontal: PrimitiveTokens.space[1],
-  },
-  habitsHeadingLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[2],
-  },
-  sectionHeading: {
-    fontSize: 12,
-    fontFamily: PrimitiveTokens.font.family.bold,
-    lineHeight: 16,
-    letterSpacing: 1.0,
-  },
-  sectionHint: {
-    fontSize: 13,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    lineHeight: 18,
-  },
-  sectionCountText: {
-    fontSize: 13,
-    fontFamily: PrimitiveTokens.font.family.semibold,
-    lineHeight: 18,
-  },
-  anchorsGroup: {
-    gap: PrimitiveTokens.space[3],
-  },
-  anchorCardCol: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: PrimitiveTokens.space[4],
-  },
-  anchorMainRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: PrimitiveTokens.space[3],
-  },
-  anchorLeft: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[3],
-  },
-  anchorIconTile: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  anchorDetails: {
-    flex: 1,
-    minWidth: 0,
-  },
-  anchorTitle: {
-    fontSize: 16,
-    fontFamily: PrimitiveTokens.font.family.bold,
-    lineHeight: 22,
-    includeFontPadding: false,
-  },
-  anchorValueText: {
-    fontSize: 16,
-    fontFamily: PrimitiveTokens.font.family.extrabold,
-    lineHeight: 22,
-    letterSpacing: -0.2,
-    includeFontPadding: false,
-  },
-  anchorMeta: {
-    fontSize: 13,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  anchorDivider: {
-    height: 1,
-    marginVertical: PrimitiveTokens.space['3_5'],
-  },
-  wakeActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[2],
-    flexShrink: 0,
-  },
-  wakeAwakeBtn: {
-    height: 34,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: PrimitiveTokens.space[3],
-    borderRadius: PrimitiveTokens.radius.full,
-    gap: 5,
-  },
-  wakeAwakeBtnText: {
-    fontSize: 12,
-    fontFamily: PrimitiveTokens.font.family.bold,
-    includeFontPadding: false,
-  },
-  wakeCustomBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  manageHabitsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: PrimitiveTokens.space[2],
-    paddingVertical: 3,
-    borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
-  },
-  manageHabitsText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  habitsGroupCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingHorizontal: PrimitiveTokens.space[4],
-    paddingVertical: PrimitiveTokens.space[1],
-  },
-  habitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 64,
-    paddingVertical: PrimitiveTokens.space[2],
-    gap: PrimitiveTokens.space[3],
-  },
-  habitLeft: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[3],
-  },
-  habitIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  habitName: {
-    fontSize: 16,
-    fontFamily: PrimitiveTokens.font.family.semibold,
-    lineHeight: 22,
-    includeFontPadding: false,
-  },
-  divider: {
-    height: 1,
-  },
-  noHabitsBox: {
-    paddingVertical: PrimitiveTokens.space[5],
-    alignItems: 'center',
-  },
-  noHabitsText: {
-    fontSize: TypographyScale.bodySm.fontSize,
-    textAlign: 'center',
   },
 });

@@ -24,7 +24,7 @@ import { Button } from './Button';
 import { Card } from './Card';
 import { IconButton } from './IconButton';
 import { ScaledText as Text } from './Text';
-import { TimeWheelPicker } from './TimeWheelPicker';
+import { TimeWheelColumn } from './TimeWheelColumn';
 import { ToggleSwitch } from './ToggleSwitch';
 import { parseMinutesFromHHMM, toHHMM } from '@/utils/dateTime';
 import { AlarmMissionType, AlarmSoundId } from '@/types/alarm';
@@ -473,7 +473,7 @@ function AlarmSetupContent({
                       },
                     ]}
                   />
-                  <TimeWheelPicker
+                  <TimeWheelColumn
                     items={HOURS_12}
                     selectedIndex={hour12 - 1}
                     onSelectIndex={(idx) =>
@@ -487,7 +487,7 @@ function AlarmSetupContent({
                     accessibilityLabel="Hour"
                   />
                   <Text style={[styles.wheelColon, { color: accentColor }]}>:</Text>
-                  <TimeWheelPicker
+                  <TimeWheelColumn
                     items={MINUTES_60}
                     selectedIndex={minuteVal}
                     onSelectIndex={(idx) =>
@@ -500,7 +500,7 @@ function AlarmSetupContent({
                     selectedColor={theme.colors.text}
                     accessibilityLabel="Minute"
                   />
-                  <TimeWheelPicker
+                  <TimeWheelColumn
                     items={PERIODS}
                     selectedIndex={periodVal === 'PM' ? 1 : 0}
                     onSelectIndex={(idx) =>

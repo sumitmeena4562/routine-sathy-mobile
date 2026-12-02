@@ -1,9 +1,5 @@
 import React from 'react';
-import {
-  Platform,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { ScaledText as Text } from '@/components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton } from '@/components/ui';
@@ -17,6 +13,7 @@ export interface TodayHeaderProps {
   firstName: string;
   isTablet: boolean;
   isSmallPhone: boolean;
+  containerMaxWidth: number;
   horizontalPadding: number;
   insets: ReturnType<typeof useSafeAreaInsets>;
   onProfilePress: () => void;
@@ -28,6 +25,7 @@ export function TodayHeader({
   firstName,
   isTablet,
   isSmallPhone,
+  containerMaxWidth,
   horizontalPadding,
   insets,
   onProfilePress,
@@ -45,7 +43,7 @@ export function TodayHeader({
           paddingRight: insets.right + horizontalPadding,
         },
       ]}>
-      <View style={[styles.headerBarInner, { maxWidth: 460 }]}>
+      <View style={[styles.headerBarInner, { maxWidth: containerMaxWidth }]}>
         <View style={styles.headerTitleCol}>
           <Text
             style={[
@@ -95,7 +93,7 @@ export function TodayHeader({
 const styles = StyleSheet.create({
   headerBar: {
     zIndex: 10,
-    paddingBottom: 2,
+    paddingBottom: PrimitiveTokens.space[2],
   },
   headerBarInner: {
     width: '100%',
@@ -106,7 +104,7 @@ const styles = StyleSheet.create({
   },
   headerTitleCol: {
     flex: 1,
-    paddingRight: 8,
+    paddingRight: PrimitiveTokens.space[3],
   },
   dateSub: {
     fontSize: 12,
@@ -118,6 +116,6 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: PrimitiveTokens.font.family.extrabold,
     letterSpacing: -0.5,
-    marginTop: 2,
+    marginTop: PrimitiveTokens.space['0_5'],
   },
 });

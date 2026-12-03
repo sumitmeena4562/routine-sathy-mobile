@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAlarmContext } from '@/context/AlarmContext';
+import { useToast, useToastOverlayCoordination } from '@/context/ToastContext';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
 import {
@@ -34,6 +35,8 @@ export function AppUpdatePrompt() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const { isRinging } = useAlarmContext();
+  const toast = useToast();
+  const { setTopBannerHeight } = useToastOverlayCoordination();
   const { isUpdatePending, downloadedUpdate } = Updates.useUpdates();
 
   const [dismissedId, setDismissedId] = useState<string | null>(null);
@@ -78,6 +81,13 @@ export function AppUpdatePrompt() {
   const currentPendingKey = downloadedUpdate?.updateId ?? 'pending';
   const visible = isUpdatePending && !isRinging && dismissedId !== currentPendingKey;
 
+  useEffect(() => {
+    if (!visible) {
+      setTopBannerHeight(0);
+    }
+    return () => setTopBannerHeight(0);
+  }, [visible, setTopBannerHeight]);
+
   if (!visible) return null;
 
   const isTablet = screenWidth >= 768;
@@ -90,6 +100,9 @@ export function AppUpdatePrompt() {
     const reloaded = await applyOtaUpdate();
     if (!reloaded) {
       setRestarting(false);
+      toast.error('Reopen app to apply update', {
+        replaceKey: 'ota-restart-failed',
+      });
     }
   };
 
@@ -105,6 +118,7 @@ export function AppUpdatePrompt() {
         },
       ]}>
       <View
+        onLayout={(e) => setTopBannerHeight(e.nativeEvent.layout.height)}
         style={[
           styles.card,
           theme.shadows.md,

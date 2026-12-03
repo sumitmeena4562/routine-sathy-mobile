@@ -55,12 +55,15 @@ export interface FlatColors {
   warning: string;
   warningForeground: string;
   warningMuted: string;
+  warningBorder: string;
   error: string;
   errorForeground: string;
   errorMuted: string;
+  errorBorder: string;
   info: string;
   infoForeground: string;
   infoMuted: string;
+  infoBorder: string;
   // Surfaces & Backgrounds
   background: string;
   surface: string;
@@ -126,14 +129,17 @@ export const Colors: { light: FlatColors; dark: FlatColors } = {
     warning: SemanticLightTokens.color.state.warning,
     warningForeground: '#FFFFFF',
     warningMuted: SemanticLightTokens.color.state.warningBg,
+    warningBorder: 'rgba(217, 119, 6, 0.28)',
 
     error: SemanticLightTokens.color.state.error,
     errorForeground: '#FFFFFF',
     errorMuted: SemanticLightTokens.color.state.errorBg,
+    errorBorder: 'rgba(220, 38, 38, 0.24)',
 
     info: SemanticLightTokens.color.state.info,
     infoForeground: '#FFFFFF',
     infoMuted: SemanticLightTokens.color.state.infoBg,
+    infoBorder: 'rgba(2, 132, 199, 0.24)',
 
     // Surfaces & Backgrounds
     background: SemanticLightTokens.color.bg.app,
@@ -195,14 +201,17 @@ export const Colors: { light: FlatColors; dark: FlatColors } = {
     warning: SemanticDarkTokens.color.state.warning,
     warningForeground: '#052418',
     warningMuted: SemanticDarkTokens.color.state.warningBg,
+    warningBorder: 'rgba(251, 191, 36, 0.34)',
 
     error: SemanticDarkTokens.color.state.error,
     errorForeground: '#FFFFFF',
     errorMuted: SemanticDarkTokens.color.state.errorBg,
+    errorBorder: 'rgba(248, 113, 113, 0.36)',
 
     info: SemanticDarkTokens.color.state.info,
     infoForeground: '#052418',
     infoMuted: SemanticDarkTokens.color.state.infoBg,
+    infoBorder: 'rgba(56, 189, 248, 0.34)',
 
     background: SemanticDarkTokens.color.bg.app,
     surface: SemanticDarkTokens.color.bg.surface,

@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { useAlarmContext } from '@/context/AlarmContext';
+import { useToast } from '@/context/ToastContext';
 import { getRoutineMutationSeq, getTodayDateString, routineService } from '@/services/routine';
 import { Storage } from '@/utils/storage';
 import {
@@ -36,18 +37,13 @@ function parseJsonSafely<T>(raw: string | null): T | null {
   }
 }
 
-export interface TodayToastState {
-  visible: boolean;
-  type: 'success' | 'error' | 'info';
-  message: string;
-}
-
 const FOCUS_REFRESH_THROTTLE_MS = 20_000;
 
 export function useTodayRoutine() {
   const { user } = useAuth();
   const activeUserId = user?._id;
   const { isRinging: isAlarmRinging } = useAlarmContext();
+  const toast = useToast();
 
   const [activeDate, setActiveDate] = useState<string>(() => getTodayDateString());
   const [routine, setRoutine] = useState<RoutineData | null>(null);
@@ -56,7 +52,6 @@ export function useTodayRoutine() {
   const [loading, setLoading] = useState<boolean>(() => Boolean(activeUserId));
   const [refreshing, setRefreshing] = useState(false);
   const [prevUserId, setPrevUserId] = useState<string | undefined>(activeUserId);
-  const [toast, setToast] = useState<TodayToastState | null>(null);
 
   // Synchronous React-safe state isolation on user switch / logout
   if (activeUserId !== prevUserId) {
@@ -64,7 +59,6 @@ export function useTodayRoutine() {
     setRoutine(null);
     setGoals(null);
     setUserHabits([]);
-    setToast(null);
     setLoading(Boolean(activeUserId));
   }
 
@@ -128,9 +122,10 @@ export function useTodayRoutine() {
       activeFetchRef.current = null;
       hydratedServerUserRef.current = null;
       fetchSeqRef.current += 1;
+      toast.dismiss();
     }
     userIdRef.current = activeUserId;
-  }, [activeUserId]);
+  }, [activeUserId, toast]);
 
   // Secondary effect cleanup on user change
   useEffect(() => {
@@ -526,6 +521,7 @@ export function useTodayRoutine() {
           syncGenerationRef.current !== currentGeneration
         ) {
           if (!verifiedSession) {
+            pendingToastMsgRef.current = null;
             let preserveStatus: 'queued' | 'quarantined' | 'failed' = 'failed';
             try {
               const res = await offlineQueue.queuePendingRoutine(dataToSave, syncUserId);
@@ -539,10 +535,8 @@ export function useTodayRoutine() {
               syncGenerationRef.current === currentGeneration &&
               preserveStatus === 'failed'
             ) {
-              setToast({
-                visible: true,
-                type: 'error',
-                message: 'Session unavailable and device storage failed. Changes may not be saved.',
+              toast.error('Session unavailable and device storage failed. Changes may not be saved.', {
+                replaceKey: 'today-routine-error',
               });
             }
           }
@@ -565,6 +559,7 @@ export function useTodayRoutine() {
             }
           );
         } catch {
+          pendingToastMsgRef.current = null;
           let queueStatus: 'queued' | 'quarantined' | 'failed' = 'failed';
           try {
             const res = await offlineQueue.queuePendingRoutine(dataToSave, syncUserId);
@@ -578,22 +573,16 @@ export function useTodayRoutine() {
             syncGenerationRef.current === currentGeneration
           ) {
             if (queueStatus === 'failed') {
-              setToast({
-                visible: true,
-                type: 'error',
-                message: 'Save failed and device storage is unavailable. Changes may not be preserved.',
+              toast.error('Could not save changes', {
+                replaceKey: 'today-routine-error',
               });
             } else if (queueStatus === 'quarantined') {
-              setToast({
-                visible: true,
-                type: 'info',
-                message: 'Session changed. Pending update safely isolated.',
+              toast.warning('Session changed · update isolated', {
+                replaceKey: 'today-routine-offline',
               });
             } else {
-              setToast({
-                visible: true,
-                type: 'info',
-                message: 'Saved offline. Changes will sync when online.',
+              toast.info('Saved offline', {
+                replaceKey: 'today-routine-offline',
               });
             }
           }
@@ -625,10 +614,8 @@ export function useTodayRoutine() {
         ).catch(() => {});
 
         if (pendingToastMsgRef.current && userIdRef.current === syncUserId) {
-          setToast({
-            visible: true,
-            type: 'success',
-            message: pendingToastMsgRef.current,
+          toast.success(pendingToastMsgRef.current, {
+            replaceKey: 'today-routine-sync',
           });
           pendingToastMsgRef.current = null;
         }
@@ -642,7 +629,7 @@ export function useTodayRoutine() {
         activeSyncOpRef.current = null;
       }
     }
-  }, [activeUserId]);
+  }, [activeUserId, toast]);
 
   const queueRoutineMutation = useCallback(
     (
@@ -724,7 +711,7 @@ export function useTodayRoutine() {
           },
           toastMsg:
             deltaLiters > 0
-              ? `+${Math.round(deltaLiters * 1000)}ml water logged (${nextWater.toFixed(1)}L)`
+              ? `+${Math.round(deltaLiters * 1000)}ml water · ${nextWater.toFixed(1)}L`
               : undefined,
         };
       }, 350);
@@ -754,7 +741,7 @@ export function useTodayRoutine() {
           },
           toastMsg:
             deltaHours > 0
-              ? `+${deltaHours >= 1 ? `${deltaHours}h` : `${Math.round(deltaHours * 60)}m`} study logged (${nextStudy.toFixed(1)}h)`
+              ? `+${deltaHours >= 1 ? `${deltaHours}h` : `${Math.round(deltaHours * 60)}m`} study · ${nextStudy.toFixed(1)}h`
               : undefined,
         };
       }, 350);
@@ -788,7 +775,7 @@ export function useTodayRoutine() {
             wakeUpTime: wakeTime,
             score: nextBreakdown.totalScore,
           },
-          toastMsg: `Wake-up logged at ${formatWakeTimeDisplay(wakeTime)}`,
+          toastMsg: `Wake-up · ${formatWakeTimeDisplay(wakeTime)}`,
         };
       }, 0);
     },
@@ -854,8 +841,6 @@ export function useTodayRoutine() {
     goals,
     loading,
     refreshing,
-    toast,
-    setToast,
     onRefresh,
     breakdown,
     sortedActivities,

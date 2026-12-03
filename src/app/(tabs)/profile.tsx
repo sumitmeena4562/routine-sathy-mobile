@@ -32,7 +32,7 @@ import {
   Card,
   RoutineSathyEmblem,
   TextField,
-  Toast,
+  useToast,
 } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useThemeContext } from '@/context/ThemeContext';
@@ -67,6 +67,7 @@ export default function ProfileScreen() {
   const { preference, setPreference } = useThemeContext();
   const { user, logout, refreshUser } = useAuth();
   const activeUserId = user?._id;
+  const toast = useToast();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
 
@@ -92,6 +93,7 @@ export default function ProfileScreen() {
   // Modals
   const [editProfileModal, setEditProfileModal] = useState(false);
   const [editName, setEditName] = useState(user?.name || '');
+  const [profileError, setProfileError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [passwordModal, setPasswordModal] = useState(false);
@@ -106,12 +108,6 @@ export default function ProfileScreen() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const { isUpdatePending } = Updates.useUpdates();
   const appVersion = Constants.expoConfig?.version || '1.0.4';
-  const [toast, setToast] = useState<{
-    visible: boolean;
-    title?: string;
-    type: 'success' | 'error' | 'info' | 'reminder';
-    message: string;
-  } | null>(null);
 
   const [prevUserId, setPrevUserId] = useState<string | undefined>(activeUserId);
 
@@ -127,6 +123,7 @@ export default function ProfileScreen() {
     setSoundEnabled(false);
     setEditProfileModal(false);
     setEditName(user?.name || '');
+    setProfileError('');
     setSavingProfile(false);
     setPasswordModal(false);
     setCurrentPassword('');
@@ -136,7 +133,6 @@ export default function ProfileScreen() {
     setSavingPassword(false);
     setLoggingOut(false);
     setIsDeletingAccount(false);
-    setToast(null);
   }
 
   const isMountedRef = useRef<boolean>(true);
@@ -153,9 +149,10 @@ export default function ProfileScreen() {
   useLayoutEffect(() => {
     if (activeUserIdRef.current !== activeUserId) {
       authGenerationRef.current += 1;
+      toast.dismiss();
     }
     activeUserIdRef.current = activeUserId;
-  }, [activeUserId]);
+  }, [activeUserId, toast]);
 
   const hasSameOwnerAndGeneration = useCallback(
     (ownerId: string, expectedGen: number): boolean => {
@@ -331,19 +328,13 @@ export default function ProfileScreen() {
 
       setHasGoalsChanged(false);
       triggerHaptic('success');
-      setToast({
-        visible: true,
-        title: 'Goals Saved',
-        type: 'success',
-        message: 'Your daily circadian targets have been updated.',
+      toast.success('Daily targets saved', {
+        replaceKey: 'profile-goals',
       });
     } catch {
       if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
-        setToast({
-          visible: true,
-          title: 'Error',
-          type: 'error',
-          message: 'Could not save targets. Please try again.',
+        toast.error('Could not save targets', {
+          replaceKey: 'profile-goals',
         });
       }
     } finally {
@@ -437,11 +428,8 @@ export default function ProfileScreen() {
         initialSession.token
       );
       if (postFailOwnerOk) {
-        setToast({
-          visible: true,
-          title: 'Sync Notice',
-          type: 'error',
-          message: 'Could not sync reminder preference with cloud.',
+        toast.error('Could not sync reminder', {
+          replaceKey: 'profile-reminder-sync',
         });
       }
     }
@@ -455,10 +443,12 @@ export default function ProfileScreen() {
 
     const trimmedName = editName.trim();
     if (!trimmedName) {
-      setToast({ visible: true, title: 'Notice', type: 'error', message: 'Name cannot be empty.' });
+      setProfileError('Name cannot be empty.');
+      triggerHaptic('warning');
       return;
     }
 
+    setProfileError('');
     setSavingProfile(true);
     triggerHaptic('light');
     try {
@@ -473,21 +463,15 @@ export default function ProfileScreen() {
       if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) return;
 
       setEditProfileModal(false);
+      setProfileError('');
       triggerHaptic('success');
-      setToast({
-        visible: true,
-        title: 'Profile Updated',
-        type: 'success',
-        message: 'Your name was saved successfully.',
+      toast.success('Name updated', {
+        replaceKey: 'profile-update',
       });
     } catch {
       if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
-        setToast({
-          visible: true,
-          title: 'Error',
-          type: 'error',
-          message: 'Could not update profile. Please try again.',
-        });
+        setProfileError('Could not update profile. Please try again.');
+        triggerHaptic('warning');
       }
     } finally {
       if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
@@ -534,11 +518,8 @@ export default function ProfileScreen() {
       setNewPassword('');
       setConfirmPassword('');
       triggerHaptic('success');
-      setToast({
-        visible: true,
-        title: 'Security',
-        type: 'success',
-        message: 'Password changed successfully.',
+      toast.success('Password updated', {
+        replaceKey: 'profile-password',
       });
     } catch (err: unknown) {
       if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
@@ -558,11 +539,8 @@ export default function ProfileScreen() {
     if (isUpdatePending) {
       const restarted = await applyOtaUpdate();
       if (!restarted && isMountedRef.current) {
-        setToast({
-          visible: true,
-          title: 'Restart Failed',
-          type: 'error',
-          message: 'Please close and reopen the app to apply the update.',
+        toast.error('Reopen app to apply update', {
+          replaceKey: 'ota-restart-failed',
         });
       }
       return;
@@ -573,32 +551,20 @@ export default function ProfileScreen() {
       const status = await checkAndFetchOtaUpdate();
       if (!isMountedRef.current) return;
       if (status === 'downloaded') {
-        setToast({
-          visible: true,
-          title: 'Update Ready',
-          type: 'success',
-          message: 'Tap Restart to apply the latest version.',
+        toast.success('Restart to apply update', {
+          replaceKey: 'profile-ota-status',
         });
       } else if (status === 'up-to-date') {
-        setToast({
-          visible: true,
-          title: 'Up to Date',
-          type: 'info',
-          message: `You are running the latest version (v${appVersion}).`,
+        toast.info(`Up to date · v${appVersion}`, {
+          replaceKey: 'profile-ota-status',
         });
       } else if (status === 'unsupported') {
-        setToast({
-          visible: true,
-          title: 'Dev Mode',
-          type: 'info',
-          message: 'Over-the-air updates only run in release builds.',
+        toast.info('Updates disabled in dev mode', {
+          replaceKey: 'profile-ota-status',
         });
       } else {
-        setToast({
-          visible: true,
-          title: 'Check Failed',
-          type: 'error',
-          message: 'Could not check for updates. Check your connection.',
+        toast.error('Could not check updates', {
+          replaceKey: 'profile-ota-status',
         });
       }
     } finally {
@@ -627,11 +593,8 @@ export default function ProfileScreen() {
         }
       } catch {
         if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
-          setToast({
-            visible: true,
-            title: 'Error',
-            type: 'error',
-            message: 'Failed to log out. Please try again.',
+          toast.error('Could not log out', {
+            replaceKey: 'profile-logout',
           });
         }
       } finally {
@@ -672,16 +635,18 @@ export default function ProfileScreen() {
           // Another account signed in concurrently; do not leak toast or redirect them.
           return;
         }
-        setToast({
-          visible: true,
-          title: result.notificationCleanupComplete
-            ? 'Account Deleted'
-            : 'Account Deleted (Warning)',
-          type: result.notificationCleanupComplete ? 'success' : 'error',
-          message: result.notificationCleanupComplete
-            ? 'Your account and all routines have been permanently removed.'
-            : `Your account was deleted, but scheduled notifications could not be cleared (${result.notificationCleanupError || 'cleanup failed'}).`,
-        });
+        if (result.notificationCleanupComplete) {
+          toast.success('Account deleted', {
+            replaceKey: 'profile-delete-account',
+          });
+        } else {
+          toast.error(
+            `Account deleted · notification cleanup failed (${result.notificationCleanupError || 'error'})`,
+            {
+              replaceKey: 'profile-delete-account',
+            }
+          );
+        }
         setTimeout(() => {
           if (!isMountedRef.current) return;
           const delayedOwner = activeUserIdRef.current?.trim();
@@ -691,12 +656,9 @@ export default function ProfileScreen() {
         }, result.notificationCleanupComplete ? 500 : 1200);
       } catch (err: any) {
         if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
-          const msg = err.response?.data?.message || 'Could not delete account. Please try again.';
-          setToast({
-            visible: true,
-            title: 'Error',
-            type: 'error',
-            message: msg,
+          const msg = err.response?.data?.message || 'Could not delete account';
+          toast.error(msg, {
+            replaceKey: 'profile-delete-account',
           });
         }
       } finally {
@@ -759,16 +721,6 @@ export default function ProfileScreen() {
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <AmbientAtmosphere />
-
-      {toast && (
-        <Toast
-          visible={toast.visible}
-          title={toast.title}
-          type={toast.type}
-          message={toast.message}
-          onDismiss={() => setToast(null)}
-        />
-      )}
 
       {/* Top Header */}
       <View
@@ -861,6 +813,7 @@ export default function ProfileScreen() {
               onPress={() => {
                 triggerHaptic('light');
                 setEditName(user?.name || '');
+                setProfileError('');
                 setEditProfileModal(true);
               }}
               accessibilityRole="button"
@@ -1492,10 +1445,51 @@ export default function ProfileScreen() {
               Update your display name across Routine Sathy.
             </Text>
 
+            {profileError ? (
+              <View
+                accessibilityRole="alert"
+                accessibilityLiveRegion="assertive"
+                style={[
+                  styles.modalErrorBox,
+                  {
+                    backgroundColor: theme.isDark
+                      ? 'rgba(239, 68, 68, 0.15)'
+                      : PrimitiveTokens.color.rose[50],
+                    borderColor: theme.isDark
+                      ? 'rgba(239, 68, 68, 0.35)'
+                      : PrimitiveTokens.color.rose[200],
+                  },
+                ]}>
+                <Ionicons
+                  name="alert-circle"
+                  size={15}
+                  color={
+                    theme.isDark
+                      ? PrimitiveTokens.color.rose[400]
+                      : PrimitiveTokens.color.rose[600]
+                  }
+                />
+                <Text
+                  style={[
+                    styles.modalErrorText,
+                    {
+                      color: theme.isDark
+                        ? PrimitiveTokens.color.rose[400]
+                        : PrimitiveTokens.color.rose[600],
+                    },
+                  ]}>
+                  {profileError}
+                </Text>
+              </View>
+            ) : null}
+
             <TextField
               label="Your Full Name"
               value={editName}
-              onChangeText={setEditName}
+              onChangeText={(text) => {
+                setEditName(text);
+                if (profileError) setProfileError('');
+              }}
               placeholder="e.g. Sumit Meena"
               autoFocus
               containerStyle={{ marginBottom: 20 }}

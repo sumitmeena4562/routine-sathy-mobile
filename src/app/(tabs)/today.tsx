@@ -14,7 +14,6 @@ import {
   AlarmSetupModal,
   AmbientAtmosphere,
   CircadianCelebrationBurst,
-  Toast,
 } from '@/components/ui';
 import { TodayHeader } from '@/features/today/components/TodayHeader';
 import { TodaySkeleton } from '@/features/today/components/TodaySkeleton';
@@ -64,8 +63,6 @@ export default function TodayScreen() {
     goals,
     loading,
     refreshing,
-    toast,
-    setToast,
     onRefresh,
     breakdown,
     sortedActivities,
@@ -140,15 +137,6 @@ export default function TodayScreen() {
         visible={showCelebration}
         onComplete={() => setShowCelebration(false)}
       />
-
-      {toast && (
-        <Toast
-          visible={toast.visible}
-          type={toast.type}
-          message={toast.message}
-          onDismiss={() => setToast(null)}
-        />
-      )}
 
       <WakePickerModal
         visible={wakeModalVisible}

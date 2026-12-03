@@ -53,7 +53,7 @@ export function useTodayRoutine() {
   const [routine, setRoutine] = useState<RoutineData | null>(null);
   const [goals, setGoals] = useState<UserGoals | null>(null);
   const [userHabits, setUserHabits] = useState<HabitItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => Boolean(activeUserId));
   const [refreshing, setRefreshing] = useState(false);
   const [prevUserId, setPrevUserId] = useState<string | undefined>(activeUserId);
   const [toast, setToast] = useState<TodayToastState | null>(null);
@@ -101,6 +101,7 @@ export function useTodayRoutine() {
     promise: Promise<void>;
   } | null>(null);
   const fetchSeqRef = useRef<number>(0);
+  const hydratedServerUserRef = useRef<string | null>(null);
 
   useEffect(() => {
     latestGoalsRef.current = goals;
@@ -125,6 +126,7 @@ export function useTodayRoutine() {
       }
       lastSuccessfulFetchRef.current = null;
       activeFetchRef.current = null;
+      hydratedServerUserRef.current = null;
       fetchSeqRef.current += 1;
     }
     userIdRef.current = activeUserId;
@@ -157,12 +159,20 @@ export function useTodayRoutine() {
         ]);
 
         if (!active || userIdRef.current !== currentUserId) return;
+        // Never overwrite fresher network state if fetchData already settled for this user
+        if (hydratedServerUserRef.current === currentUserId) return;
 
         const parsedRoutine =
           routineRes.status === 'fulfilled'
             ? parseJsonSafely<RoutineData>(routineRes.value)
             : null;
-        if (parsedRoutine && (!parsedRoutine.date || parsedRoutine.date === todayDate)) {
+        const hasValidRoutine = Boolean(
+          parsedRoutine &&
+            typeof parsedRoutine === 'object' &&
+            (!parsedRoutine.date || parsedRoutine.date === todayDate) &&
+            (!parsedRoutine.user || parsedRoutine.user === currentUserId)
+        );
+        if (hasValidRoutine && parsedRoutine) {
           setRoutine(parsedRoutine);
           pendingRoutineRef.current = parsedRoutine;
         }
@@ -171,7 +181,8 @@ export function useTodayRoutine() {
           goalsRes.status === 'fulfilled'
             ? parseJsonSafely<UserGoals>(goalsRes.value)
             : null;
-        if (parsedGoals) {
+        const hasValidGoals = Boolean(parsedGoals && typeof parsedGoals === 'object');
+        if (hasValidGoals && parsedGoals) {
           setGoals(parsedGoals);
         }
 
@@ -179,15 +190,19 @@ export function useTodayRoutine() {
           habitsRes.status === 'fulfilled'
             ? parseJsonSafely<HabitItem[]>(habitsRes.value)
             : null;
-        if (Array.isArray(parsedHabits) && parsedHabits.length > 0) {
+        const hasValidHabits = Array.isArray(parsedHabits);
+        if (hasValidHabits) {
           setUserHabits(parsedHabits);
+        }
+
+        // Dismiss initial loading immediately only when complete Today dependencies
+        // (routine for todayDate + goals + habits) exist in cache; on partial or empty cache,
+        // keep TodaySkeleton active until the initial fetch completes or fails.
+        if (hasValidRoutine && hasValidGoals && hasValidHabits) {
+          setLoading(false);
         }
       } catch {
         // Fall back cleanly to live network fetch
-      } finally {
-        if (active && userIdRef.current === currentUserId) {
-          setLoading(false);
-        }
       }
     };
 
@@ -296,6 +311,7 @@ export function useTodayRoutine() {
             }
 
             if (routineRes.status === 'fulfilled' && routineRes.value) {
+              hydratedServerUserRef.current = fetchUserId;
               setRoutine(routineRes.value);
               if (!syncTimerRef.current && !activeSyncOpRef.current) {
                 pendingRoutineRef.current = routineRes.value;
@@ -307,6 +323,7 @@ export function useTodayRoutine() {
             }
 
             if (habitsRes.status === 'fulfilled' && habitsRes.value) {
+              hydratedServerUserRef.current = fetchUserId;
               setUserHabits(habitsRes.value);
               Storage.setItem(
                 getHabitsCacheKey(fetchUserId),
@@ -315,6 +332,7 @@ export function useTodayRoutine() {
             }
 
             if (routineRes.status === 'fulfilled' && habitsRes.status === 'fulfilled') {
+              hydratedServerUserRef.current = fetchUserId;
               lastSuccessfulFetchRef.current = {
                 userId: fetchUserId,
                 date: todayDate,
@@ -322,8 +340,6 @@ export function useTodayRoutine() {
                 mutationSeq: mutationSeqAtStart,
               };
             }
-
-            setLoading(false);
           });
 
           const secondaryPromise = routineService
@@ -334,6 +350,7 @@ export function useTodayRoutine() {
               }
 
               if (goalsData) {
+                hydratedServerUserRef.current = fetchUserId;
                 setGoals(goalsData);
                 Storage.setItem(getGoalsCacheKey(fetchUserId), JSON.stringify(goalsData)).catch(
                   () => {}

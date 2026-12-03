@@ -29,3 +29,4 @@ export * from './AlarmRingingModal';
 export * from './AppUpdatePrompt';
 export * from './TimeWheelColumn';
 export * from './AppErrorBoundary';
+export * from './Skeleton';

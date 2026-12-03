@@ -14,10 +14,10 @@ import {
   AlarmSetupModal,
   AmbientAtmosphere,
   CircadianCelebrationBurst,
-  LoadingState,
   Toast,
 } from '@/components/ui';
 import { TodayHeader } from '@/features/today/components/TodayHeader';
+import { TodaySkeleton } from '@/features/today/components/TodaySkeleton';
 import { DailyGoalsSection } from '@/features/today/components/DailyGoalsSection';
 import { HabitsSection } from '@/features/today/components/HabitsSection';
 import { useTheme } from '@/hooks/use-theme';
@@ -190,7 +190,7 @@ export default function TodayScreen() {
           },
         ]}>
         {loading ? (
-          <LoadingState message="Aligning today's rhythm..." />
+          <TodaySkeleton />
         ) : (
           <View style={styles.dashboard}>
             <HeroScoreCard

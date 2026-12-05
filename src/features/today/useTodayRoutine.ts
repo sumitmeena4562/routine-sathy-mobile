@@ -15,6 +15,7 @@ import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
 import { triggerHaptic } from '@/utils/haptics';
 import { calcScoreBreakdown, computeDisplayActivities } from './scoreFormula';
 import { getVerifiedSession, offlineQueue } from '@/utils/offlineQueue';
+import type { ToastShowInput } from '@/types/toast';
 
 function getRoutineCacheKey(userId: string, date: string): string {
   return `cached_routine_${userId}_${date}`;
@@ -69,7 +70,8 @@ export function useTodayRoutine() {
   const pendingRoutineRef = useRef<RoutineData | null>(null);
   const pendingSyncOwnerRef = useRef<string | null>(null);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingToastMsgRef = useRef<string | null>(null);
+  const pendingToastMsgRef = useRef<ToastShowInput | null>(null);
+  const flushSyncRoutineRef = useRef<() => Promise<void>>(async () => {});
   const latestGoalsRef = useRef<UserGoals | null>(goals);
   const userIdRef = useRef<string | undefined>(user?._id);
 
@@ -573,15 +575,23 @@ export function useTodayRoutine() {
             syncGenerationRef.current === currentGeneration
           ) {
             if (queueStatus === 'failed') {
-              toast.error('Could not save changes', {
+              toast.error("Check your connection. We'll keep trying", {
+                title: "Couldn't save",
                 replaceKey: 'today-routine-error',
+                action: {
+                  label: 'Retry',
+                  variant: 'text',
+                  onPress: () => {
+                    void flushSyncRoutineRef.current();
+                  },
+                },
               });
             } else if (queueStatus === 'quarantined') {
               toast.warning('Session changed · update isolated', {
                 replaceKey: 'today-routine-offline',
               });
             } else {
-              toast.info('Saved offline', {
+              toast.warning('Offline. Changes will sync later', {
                 replaceKey: 'today-routine-offline',
               });
             }
@@ -614,9 +624,7 @@ export function useTodayRoutine() {
         ).catch(() => {});
 
         if (pendingToastMsgRef.current && userIdRef.current === syncUserId) {
-          toast.success(pendingToastMsgRef.current, {
-            replaceKey: 'today-routine-sync',
-          });
+          toast.show(pendingToastMsgRef.current);
           pendingToastMsgRef.current = null;
         }
 
@@ -631,9 +639,13 @@ export function useTodayRoutine() {
     }
   }, [activeUserId, toast]);
 
+  useLayoutEffect(() => {
+    flushSyncRoutineRef.current = flushSyncRoutine;
+  }, [flushSyncRoutine]);
+
   const queueRoutineMutation = useCallback(
     (
-      mutate: (current: RoutineData) => { next: RoutineData; toastMsg?: string },
+      mutate: (current: RoutineData) => { next: RoutineData; toastMsg?: ToastShowInput },
       debounceMs: number = 350
     ) => {
       const currentUserId = user?._id;
@@ -703,16 +715,38 @@ export function useTodayRoutine() {
           latestGoalsRef.current
         );
 
+        let toastMsg: ToastShowInput | undefined;
+        if (deltaLiters > 0) {
+          const hitWaterGoal =
+            currentWater < nextBreakdown.targetWater && nextWater >= nextBreakdown.targetWater;
+          toastMsg = hitWaterGoal
+            ? {
+                type: 'milestone',
+                message: 'Water goal reached',
+                pointsBadge: `+${nextBreakdown.waterPts} pts`,
+                replaceKey: 'today-water',
+              }
+            : {
+                type: 'success',
+                message: `${Math.round(deltaLiters * 1000)} ml added`,
+                replaceKey: 'today-water',
+                incrementRepeat: true,
+              };
+        } else if (deltaLiters < 0 && currentWater > 0) {
+          toastMsg = {
+            type: 'plain',
+            message: `${Math.round(Math.abs(deltaLiters) * 1000)} ml removed`,
+            replaceKey: 'today-water',
+          };
+        }
+
         return {
           next: {
             ...prev,
             waterIntake: nextWater,
             score: nextBreakdown.totalScore,
           },
-          toastMsg:
-            deltaLiters > 0
-              ? `+${Math.round(deltaLiters * 1000)}ml water · ${nextWater.toFixed(1)}L`
-              : undefined,
+          toastMsg,
         };
       }, 350);
     },
@@ -733,16 +767,34 @@ export function useTodayRoutine() {
           latestGoalsRef.current
         );
 
+        let toastMsg: ToastShowInput | undefined;
+        if (deltaHours > 0) {
+          const hitStudyGoal =
+            currentStudy < nextBreakdown.targetStudy && nextStudy >= nextBreakdown.targetStudy;
+          const amountLabel =
+            deltaHours >= 1 ? `${deltaHours}h` : `${Math.round(deltaHours * 60)} min`;
+          toastMsg = hitStudyGoal
+            ? {
+                type: 'milestone',
+                message: 'Study goal done',
+                pointsBadge: `+${nextBreakdown.studyPts} pts`,
+                replaceKey: 'today-study',
+              }
+            : {
+                type: 'success',
+                message: `${amountLabel} study saved`,
+                replaceKey: `today-study-${amountLabel}`,
+                incrementRepeat: true,
+              };
+        }
+
         return {
           next: {
             ...prev,
             studyHours: nextStudy,
             score: nextBreakdown.totalScore,
           },
-          toastMsg:
-            deltaHours > 0
-              ? `+${deltaHours >= 1 ? `${deltaHours}h` : `${Math.round(deltaHours * 60)}m`} study · ${nextStudy.toFixed(1)}h`
-              : undefined,
+          toastMsg,
         };
       }, 350);
     },
@@ -769,13 +821,28 @@ export function useTodayRoutine() {
           latestGoalsRef.current
         );
 
+        const isOnTime = nextBreakdown.wakePts >= 30;
+        const ptsBadge = nextBreakdown.wakePts > 0 ? `+${nextBreakdown.wakePts} pts` : undefined;
+
         return {
           next: {
             ...prev,
             wakeUpTime: wakeTime,
             score: nextBreakdown.totalScore,
           },
-          toastMsg: `Wake-up · ${formatWakeTimeDisplay(wakeTime)}`,
+          toastMsg: isOnTime
+            ? {
+                type: 'success',
+                message: `Marked awake at ${formatWakeTimeDisplay(wakeTime)}`,
+                pointsBadge: ptsBadge,
+                replaceKey: 'today-wake',
+              }
+            : {
+                type: 'info',
+                message: 'Woke up late',
+                pointsBadge: ptsBadge,
+                replaceKey: 'today-wake',
+              },
         };
       }, 0);
     },
@@ -799,7 +866,11 @@ export function useTodayRoutine() {
           wakeUpTime: null,
           score: nextBreakdown.totalScore,
         },
-        toastMsg: 'Wake-up entry reset',
+        toastMsg: {
+          type: 'plain',
+          message: 'Wake-up undone',
+          replaceKey: 'today-wake',
+        },
       };
     }, 0);
   }, [queueRoutineMutation]);

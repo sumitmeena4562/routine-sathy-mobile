@@ -547,9 +547,15 @@ export default function ProfileScreen() {
     }
 
     setCheckingUpdate(true);
+    const loadingToastId = toast.loading('Checking for updates...', {
+      replaceKey: 'profile-ota-status',
+    });
     try {
       const status = await checkAndFetchOtaUpdate();
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current) {
+        toast.dismiss(loadingToastId);
+        return;
+      }
       if (status === 'downloaded') {
         toast.success('Restart to apply update', {
           replaceKey: 'profile-ota-status',
@@ -566,6 +572,14 @@ export default function ProfileScreen() {
         toast.error('Could not check updates', {
           replaceKey: 'profile-ota-status',
         });
+      }
+    } catch {
+      if (isMountedRef.current) {
+        toast.error('Could not check updates', {
+          replaceKey: 'profile-ota-status',
+        });
+      } else {
+        toast.dismiss(loadingToastId);
       }
     } finally {
       if (isMountedRef.current) {

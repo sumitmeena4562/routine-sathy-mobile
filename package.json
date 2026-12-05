@@ -50,6 +50,7 @@
   "scripts": {
     "tokens:build": "node ./scripts/build-tokens.mjs",
     "tokens:verify": "node ./scripts/verify-design-system.mjs",
+    "test:toast": "node ./scripts/test-toast-queue.mjs",
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",

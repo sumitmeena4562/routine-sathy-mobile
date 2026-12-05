@@ -33,10 +33,15 @@ export function buildToastRecord(
   now: number = Date.now()
 ): ToastRecord {
   const type = input.type ?? 'success';
-  const persistent = Boolean(input.persistent || input.duration === 0 || input.duration === Infinity);
   const defaultDuration = input.action
     ? Math.max(TOAST_DEFAULT_DURATIONS[type], TOAST_ACTION_DEFAULT_DURATION_MS)
     : TOAST_DEFAULT_DURATIONS[type];
+  const persistent = Boolean(
+    input.persistent ||
+      input.duration === 0 ||
+      input.duration === Infinity ||
+      (defaultDuration === 0 && input.duration === undefined)
+  );
   const duration = persistent
     ? 0
     : typeof input.duration === 'number' && input.duration > 0
@@ -53,11 +58,14 @@ export function buildToastRecord(
     message: input.message,
     type,
     icon: input.icon,
+    pointsBadge: input.pointsBadge,
+    repeatCount: input.repeatCount,
+    incrementRepeat: input.incrementRepeat,
     action: input.action,
     duration,
     persistent,
     dismissible,
-    showCloseButton: input.showCloseButton ?? (persistent && !input.action && dismissible),
+    showCloseButton: input.showCloseButton ?? (persistent && !input.action && dismissible && type !== 'loading'),
     dismissOnPress: input.dismissOnPress ?? (!input.action && dismissible),
     replaceKey: input.replaceKey,
     priority: input.priority ?? getToastDefaultPriority(type),
@@ -148,9 +156,18 @@ export function enqueueToast(
     (Boolean(record.replaceKey) && activeToast.replaceKey === record.replaceKey);
 
   if (activePhase === 'visible' && (matchesIdOrReplaceKey || isExactContentDuplicate(activeToast, record))) {
+    const matchesMessageAndType =
+      activeToast.type === record.type &&
+      activeToast.message === record.message &&
+      (activeToast.title ?? '') === (record.title ?? '');
+    const shouldBumpRepeat = Boolean(record.incrementRepeat && matchesMessageAndType);
+    const nextRepeat = shouldBumpRepeat
+      ? (activeToast.repeatCount ?? 1) + 1
+      : record.repeatCount;
     const updated: ToastRecord = {
       ...record,
       id: activeToast.id,
+      repeatCount: nextRepeat,
       version: activeToast.version + 1,
     };
     return {

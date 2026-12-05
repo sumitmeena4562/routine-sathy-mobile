@@ -2,23 +2,47 @@
 // Deterministic unit test suite against the ACTUAL src/context/toastQueue.ts and src/components/ui/toastConfig.ts modules.
 
 import assert from 'node:assert';
-import {
+import { existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+
+const srcDirUrl = new URL('../src/', import.meta.url);
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      const subPath = specifier.slice(2);
+      const candidates =
+        subPath.endsWith('.ts') || subPath.endsWith('.tsx')
+          ? [subPath]
+          : [`${subPath}.ts`, `${subPath}.tsx`];
+      for (const candidate of candidates) {
+        const resolvedUrl = new URL(candidate, srcDirUrl);
+        if (existsSync(resolvedUrl)) {
+          return nextResolve(resolvedUrl.href, context);
+        }
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const {
   createInitialToastQueueState,
   enqueueToast,
   requestDismissToast,
   dismissAllToasts,
   completeToastExit,
-} from '../src/context/toastQueue.ts';
-import {
+} = await import('../src/context/toastQueue.ts');
+const {
   TOAST_ACTION_DEFAULT_DURATION_MS,
   TOAST_DEFAULT_DURATIONS,
   TOAST_MAX_QUEUE_SIZE,
   resolveToastVisuals,
-} from '../src/components/ui/toastConfig.ts';
-import {
+} = await import('../src/components/ui/toastConfig.ts');
+const {
   SemanticLightTokens,
   SemanticDarkTokens,
-} from '../src/theme/tokens.generated.ts';
+} = await import('../src/theme/tokens.generated.ts');
 
 function makeMockThemeColors(mode) {
   const s = mode === 'dark' ? SemanticDarkTokens.color : SemanticLightTokens.color;
@@ -26,6 +50,8 @@ function makeMockThemeColors(mode) {
     text: s.text.primary,
     textSecondary: s.text.secondary,
     surfaceElevated: mode === 'dark' ? s.bg.surfaceAlt : s.bg.surface,
+    surfaceAlt: s.bg.surfaceAlt,
+    border: s.border.default,
     success: s.state.success,
     successMuted: s.state.successBg,
     successBorder: mode === 'dark' ? 'rgba(91, 219, 139, 0.30)' : 'rgba(30, 158, 90, 0.22)',
@@ -66,25 +92,89 @@ function runToastSystemTests() {
   assert.strictEqual(rDup.shouldRestartTimer, true, 'Duplicate restarts timer');
   console.log('✓ PASS 2: Duplicate notification suppressed and refreshes active slot.');
 
-  // 3. replaceKey updates active toast in-place cleanly without flicker
+  // 3. replaceKey updates active toast in-place cleanly without flicker (+ incrementRepeat x2)
   let stateReplace = createInitialToastQueueState();
   const w1 = enqueueToast(
     stateReplace,
-    { type: 'success', message: '+250ml water logged (0.3L)', replaceKey: 'water-sync' },
+    { type: 'success', message: '250 ml added', replaceKey: 'water-sync', incrementRepeat: true },
     2000
   );
   stateReplace = w1.state;
   const w2 = enqueueToast(
     stateReplace,
-    { type: 'success', message: '+250ml water logged (0.5L)', replaceKey: 'water-sync' },
+    { type: 'success', message: '250 ml added', replaceKey: 'water-sync', incrementRepeat: true },
     2300
   );
   stateReplace = w2.state;
   assert.strictEqual(stateReplace.active?.toast.id, w1.toastId);
-  assert.strictEqual(stateReplace.active?.toast.message, '+250ml water logged (0.5L)');
+  assert.strictEqual(stateReplace.active?.toast.message, '250 ml added');
+  assert.strictEqual(stateReplace.active?.toast.repeatCount, 2);
   assert.strictEqual(stateReplace.active?.toast.version, 2);
   assert.strictEqual(stateReplace.queue.length, 0);
-  console.log('✓ PASS 3: replaceKey updates message in-place without queueing.');
+
+  // Different water amount or type sharing replaceKey must replace cleanly without bumping repeatCount
+  let waterState = createInitialToastQueueState();
+  waterState = enqueueToast(
+    waterState,
+    { type: 'success', message: '250 ml added', replaceKey: 'today-water', incrementRepeat: true },
+    2500
+  ).state;
+  waterState = enqueueToast(
+    waterState,
+    { type: 'success', message: '250 ml added', replaceKey: 'today-water', incrementRepeat: true },
+    2600
+  ).state;
+  assert.strictEqual(waterState.active?.toast.repeatCount, 2);
+
+  waterState = enqueueToast(
+    waterState,
+    { type: 'success', message: '500 ml added', replaceKey: 'today-water', incrementRepeat: true },
+    2700
+  ).state;
+  assert.strictEqual(waterState.active?.toast.message, '500 ml added');
+  assert.strictEqual(
+    waterState.active?.toast.repeatCount,
+    undefined,
+    'Message change on shared replaceKey must reset repeatCount'
+  );
+
+  waterState = enqueueToast(
+    waterState,
+    { type: 'plain', message: '250 ml removed', replaceKey: 'today-water' },
+    2750
+  ).state;
+  assert.strictEqual(waterState.active?.toast.type, 'plain');
+  assert.strictEqual(waterState.active?.toast.message, '250 ml removed');
+  assert.strictEqual(waterState.active?.toast.repeatCount, undefined);
+
+  // Same message but different type must NOT bump repeatCount
+  let typeSwitchState = createInitialToastQueueState();
+  typeSwitchState = enqueueToast(
+    typeSwitchState,
+    { type: 'loading', message: 'Syncing...', replaceKey: 'sync' },
+    2800
+  ).state;
+  typeSwitchState = enqueueToast(
+    typeSwitchState,
+    { type: 'success', message: 'Syncing...', replaceKey: 'sync', incrementRepeat: true },
+    2850
+  ).state;
+  assert.strictEqual(typeSwitchState.active?.toast.type, 'success');
+  assert.strictEqual(
+    typeSwitchState.active?.toast.repeatCount,
+    undefined,
+    'Type mismatch must not bump repeatCount'
+  );
+
+  // Different unrelated message still queues properly
+  const queuedOther = enqueueToast(
+    waterState,
+    { type: 'success', message: 'Habit completed' },
+    2900
+  );
+  assert.strictEqual(queuedOther.state.queue.length, 1);
+  assert.strictEqual(queuedOther.state.queue[0].message, 'Habit completed');
+  console.log('✓ PASS 3: replaceKey + incrementRepeat message/type guards & queue separation verified.');
 
   // 4. Higher-priority error preempts lower-priority info/success toast
   let pState = createInitialToastQueueState();
@@ -165,21 +255,21 @@ function runToastSystemTests() {
   assert.strictEqual(dState.active?.phase, 'exiting');
   console.log('✓ PASS 7: Two-phase unmount, stale exit protection, and dismissAll validated.');
 
-  // 8. Theme visual resolution covers all 5 ToastTypes across Light & Dark themes
-  const types = ['success', 'error', 'warning', 'info', 'reminder'];
+  // 8. Theme visual resolution covers all 9 ToastTypes across Light & Dark themes
+  const types = ['success', 'error', 'warning', 'info', 'plain', 'alarm', 'milestone', 'loading', 'reminder'];
   for (const mode of ['light', 'dark']) {
     const theme = { isDark: mode === 'dark', colors: makeMockThemeColors(mode) };
     for (const type of types) {
       const visuals = resolveToastVisuals(type, theme, true);
       assert(visuals.surfaceBg && visuals.borderColor && visuals.badgeBg && visuals.badgeFg);
-      assert(visuals.dividerColor && visuals.actionTextColor && visuals.closeColor);
+      assert(visuals.chipBg && visuals.chipTextColor && visuals.dividerColor && visuals.actionTextColor);
       assert.strictEqual(
         visuals.liveRegion,
         type === 'error' || type === 'warning' ? 'assertive' : 'polite'
       );
     }
   }
-  console.log('✓ PASS 8: All 5 Toast types & accessibility live regions verified across Light/Dark themes.');
+  console.log('✓ PASS 8: All 9 Toast types & accessibility live regions verified across Light/Dark themes.');
   console.log('\nALL TOAST SYSTEM UNIT TESTS PASSED!');
 }
 

@@ -9,7 +9,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  Dimensions,
   Keyboard,
   type KeyboardEvent,
   Platform,
@@ -214,7 +213,12 @@ export function ToastProvider({ children, suppressed = false }: ToastProviderPro
           // Guard caller cleanup errors
         }
       }
-      if (promotedToast) {
+      if (
+        promotedToast &&
+        stateRef.current.active?.toast.id === promotedToast.id &&
+        stateRef.current.active.phase === 'visible' &&
+        stateRef.current.active.toast.version === promotedToast.version
+      ) {
         pausedByInteractionRef.current = false;
         scheduleTimerForActive(true);
       }
@@ -259,6 +263,10 @@ export function ToastProvider({ children, suppressed = false }: ToastProviderPro
   const error = useMemo(() => createShorthand('error'), [createShorthand]);
   const warning = useMemo(() => createShorthand('warning'), [createShorthand]);
   const info = useMemo(() => createShorthand('info'), [createShorthand]);
+  const plain = useMemo(() => createShorthand('plain'), [createShorthand]);
+  const alarm = useMemo(() => createShorthand('alarm'), [createShorthand]);
+  const milestone = useMemo(() => createShorthand('milestone'), [createShorthand]);
+  const loading = useMemo(() => createShorthand('loading'), [createShorthand]);
   const reminder = useMemo(() => createShorthand('reminder'), [createShorthand]);
 
   const apiValue = useMemo<ToastApi>(
@@ -268,13 +276,32 @@ export function ToastProvider({ children, suppressed = false }: ToastProviderPro
       error,
       warning,
       info,
+      plain,
+      alarm,
+      milestone,
+      loading,
       reminder,
       dismiss,
       dismissAll,
       pause,
       resume,
     }),
-    [show, success, error, warning, info, reminder, dismiss, dismissAll, pause, resume]
+    [
+      show,
+      success,
+      error,
+      warning,
+      info,
+      plain,
+      alarm,
+      milestone,
+      loading,
+      reminder,
+      dismiss,
+      dismissAll,
+      pause,
+      resume,
+    ]
   );
 
   const overlayValue = useMemo<ToastOverlayContextValue>(
@@ -325,30 +352,84 @@ function ToastViewport({
   const segments = useSegments();
 
   const [keyboardOverlap, setKeyboardOverlap] = useState(0);
-  const restingWindowHeightRef = useRef(windowHeight);
+  const keyboardHeightRef = useRef(0);
+  const windowSizeRef = useRef({ width: windowWidth, height: windowHeight });
+  const restingWindowRef = useRef({ width: windowWidth, height: windowHeight });
+  const recentHeightDropRef = useRef<{
+    before: number;
+    after: number;
+    at: number;
+  } | null>(null);
+
+  const syncKeyboardOverlap = useCallback((kbHeight: number) => {
+    if (kbHeight <= 0) {
+      setKeyboardOverlap((prev) => (prev === 0 ? prev : 0));
+      return;
+    }
+
+    if (Platform.OS === 'android') {
+      const current = windowSizeRef.current;
+      const resting = restingWindowRef.current;
+      const shrunkByResize =
+        resting.width === current.width && resting.height - current.height > kbHeight * 0.5;
+      const nextOverlap = shrunkByResize ? 0 : kbHeight;
+      setKeyboardOverlap((prev) => (prev === nextOverlap ? prev : nextOverlap));
+    } else {
+      setKeyboardOverlap((prev) => (prev === kbHeight ? prev : kbHeight));
+    }
+  }, []);
 
   useLayoutEffect(() => {
-    if (keyboardOverlap === 0) {
-      restingWindowHeightRef.current = windowHeight;
+    windowSizeRef.current = { width: windowWidth, height: windowHeight };
+    const prev = restingWindowRef.current;
+
+    if (prev.width !== windowWidth) {
+      restingWindowRef.current = { width: windowWidth, height: windowHeight };
+      recentHeightDropRef.current = null;
+    } else if (keyboardHeightRef.current === 0) {
+      if (windowHeight < prev.height) {
+        recentHeightDropRef.current = {
+          before: prev.height,
+          after: windowHeight,
+          at: Date.now(),
+        };
+      } else {
+        recentHeightDropRef.current = null;
+      }
+      restingWindowRef.current = { width: windowWidth, height: windowHeight };
     }
-  }, [keyboardOverlap, windowHeight]);
+
+    syncKeyboardOverlap(keyboardHeightRef.current);
+  }, [windowWidth, windowHeight, syncKeyboardOverlap]);
 
   useEffect(() => {
     const handleShow = (e: KeyboardEvent) => {
       const kbHeight = Math.max(0, e.endCoordinates?.height ?? 0);
       if (kbHeight <= 0) return;
 
-      if (Platform.OS === 'android') {
-        const currentWinH = Dimensions.get('window').height;
-        const shrunkByResize = restingWindowHeightRef.current - currentWinH > kbHeight * 0.5;
-        setKeyboardOverlap(shrunkByResize ? 0 : kbHeight);
-      } else {
-        setKeyboardOverlap(kbHeight);
+      keyboardHeightRef.current = kbHeight;
+      const recentDrop = recentHeightDropRef.current;
+      if (
+        Platform.OS === 'android' &&
+        recentDrop &&
+        recentDrop.after === windowSizeRef.current.height &&
+        Date.now() - recentDrop.at <= 500 &&
+        recentDrop.before - recentDrop.after > kbHeight * 0.5
+      ) {
+        restingWindowRef.current = {
+          width: windowSizeRef.current.width,
+          height: recentDrop.before,
+        };
       }
+      recentHeightDropRef.current = null;
+      syncKeyboardOverlap(kbHeight);
     };
 
     const handleHide = () => {
-      setKeyboardOverlap(0);
+      keyboardHeightRef.current = 0;
+      recentHeightDropRef.current = null;
+      restingWindowRef.current = windowSizeRef.current;
+      syncKeyboardOverlap(0);
     };
 
     const subs =
@@ -366,7 +447,7 @@ function ToastViewport({
     return () => {
       subs.forEach((sub) => sub.remove());
     };
-  }, []);
+  }, [syncKeyboardOverlap]);
 
   const activeToastId = activeSlot?.toast.id;
 
@@ -411,6 +492,8 @@ function ToastViewport({
       message={toast.message}
       type={toast.type}
       icon={toast.icon}
+      pointsBadge={toast.pointsBadge}
+      repeatCount={toast.repeatCount}
       action={toast.action}
       duration={toast.duration}
       persistent={toast.persistent}
@@ -432,6 +515,10 @@ const noopApi: ToastApi = {
   error: () => '',
   warning: () => '',
   info: () => '',
+  plain: () => '',
+  alarm: () => '',
+  milestone: () => '',
+  loading: () => '',
   reminder: () => '',
   dismiss: () => {},
   dismissAll: () => {},

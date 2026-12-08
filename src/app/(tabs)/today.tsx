@@ -14,10 +14,9 @@ import {
   AlarmSetupModal,
   AmbientAtmosphere,
   CircadianCelebrationBurst,
-  LoadingState,
-  Toast,
 } from '@/components/ui';
 import { TodayHeader } from '@/features/today/components/TodayHeader';
+import { TodaySkeleton } from '@/features/today/components/TodaySkeleton';
 import { DailyGoalsSection } from '@/features/today/components/DailyGoalsSection';
 import { HabitsSection } from '@/features/today/components/HabitsSection';
 import { useTheme } from '@/hooks/use-theme';
@@ -64,8 +63,6 @@ export default function TodayScreen() {
     goals,
     loading,
     refreshing,
-    toast,
-    setToast,
     onRefresh,
     breakdown,
     sortedActivities,
@@ -141,15 +138,6 @@ export default function TodayScreen() {
         onComplete={() => setShowCelebration(false)}
       />
 
-      {toast && (
-        <Toast
-          visible={toast.visible}
-          type={toast.type}
-          message={toast.message}
-          onDismiss={() => setToast(null)}
-        />
-      )}
-
       <WakePickerModal
         visible={wakeModalVisible}
         onClose={() => setWakeModalVisible(false)}
@@ -190,7 +178,7 @@ export default function TodayScreen() {
           },
         ]}>
         {loading ? (
-          <LoadingState message="Aligning today's rhythm..." />
+          <TodaySkeleton />
         ) : (
           <View style={styles.dashboard}>
             <HeroScoreCard

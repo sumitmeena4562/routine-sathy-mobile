@@ -19,10 +19,10 @@ import {
 import { RoutineThemeProvider } from '@/context/ThemeContext';
 import { OnboardingProvider } from '@/context/OnboardingContext';
 import { AuthProvider } from '@/context/AuthContext';
-import { AlarmProvider } from '@/context/AlarmContext';
+import { AlarmProvider, useAlarmContext } from '@/context/AlarmContext';
 import { AlarmRingingModal } from '@/components/ui/AlarmRingingModal';
 import { AppUpdatePrompt } from '@/components/ui/AppUpdatePrompt';
-import { AppErrorBoundary, ExpoRouterErrorBoundary } from '@/components/ui';
+import { AppErrorBoundary, ExpoRouterErrorBoundary, ToastProvider } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { PrimitiveTokens } from '@/theme/tokens.generated';
 
@@ -40,6 +40,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator() {
   const theme = useTheme();
+  const { isRinging } = useAlarmContext();
 
   // Map centralized tokens to React Navigation Theme
   const navigationTheme = {
@@ -57,32 +58,34 @@ function RootNavigator() {
 
   return (
     <ThemeProvider value={navigationTheme}>
-      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      {Platform.OS === 'android' && <NavigationBar hidden={true} style="dark" />}
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: 'fade',
-          animationDuration: 150,
-          animationTypeForReplace: 'push',
-          freezeOnBlur: true,
-          navigationBarHidden: true,
-          navigationBarColor: PrimitiveTokens.color.forest[950],
-        }}>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-        <Stack.Screen name="welcome" options={{ headerShown: false }} />
-        <Stack.Screen name="signup" options={{ headerShown: false }} />
-        <Stack.Screen name="login" options={{ headerShown: false }} />
-        <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
-        <Stack.Screen name="reset-password-otp" options={{ headerShown: false }} />
-        <Stack.Screen name="check-email" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="add-routine" options={{ headerShown: false }} />
-        <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-      </Stack>
+      <ToastProvider suppressed={isRinging}>
+        <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+        {Platform.OS === 'android' && <NavigationBar hidden={true} style="dark" />}
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            animation: 'fade',
+            animationDuration: 150,
+            animationTypeForReplace: 'push',
+            freezeOnBlur: true,
+            navigationBarHidden: true,
+            navigationBarColor: PrimitiveTokens.color.forest[950],
+          }}>
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+          <Stack.Screen name="welcome" options={{ headerShown: false }} />
+          <Stack.Screen name="signup" options={{ headerShown: false }} />
+          <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
+          <Stack.Screen name="reset-password-otp" options={{ headerShown: false }} />
+          <Stack.Screen name="check-email" options={{ headerShown: false }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="add-routine" options={{ headerShown: false }} />
+          <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+        </Stack>
+        <AppUpdatePrompt />
+      </ToastProvider>
       <AlarmRingingModal />
-      <AppUpdatePrompt />
     </ThemeProvider>
   );
 }

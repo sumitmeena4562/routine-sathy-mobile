@@ -13,6 +13,7 @@ import {
   AuthScreenLayout,
   Button,
   TextField,
+  useToast,
 } from '@/components/ui';
 import { authService } from '@/services/auth';
 import {
@@ -24,15 +25,11 @@ import {
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
+  const toast = useToast();
 
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{
-    visible: boolean;
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
 
   const validate = (): boolean => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,7 +54,7 @@ export default function ForgotPasswordScreen() {
     }
 
     setLoading(true);
-    setToast(null);
+    toast.dismiss();
 
     try {
       const res = await authService.sendPasswordResetOtp(email.trim().toLowerCase());
@@ -74,7 +71,7 @@ export default function ForgotPasswordScreen() {
         err instanceof Error
           ? err.message
           : 'Something went wrong. Please try again.';
-      setToast({ visible: true, type: 'error', message: msg });
+      toast.error(msg, { replaceKey: 'auth-forgot-password' });
       triggerHaptic('warning');
     } finally {
       setLoading(false);
@@ -86,16 +83,6 @@ export default function ForgotPasswordScreen() {
       title="Forgot Password?"
       subtitle="Enter your registered email and we'll send you a 6-digit verification code."
       fallbackRoute="/login"
-      toast={
-        toast
-          ? {
-              visible: toast.visible,
-              type: toast.type,
-              message: toast.message,
-              onDismiss: () => setToast(null),
-            }
-          : null
-      }
       footer={
         <View style={styles.footerContainer}>
           {/* CTA Button */}

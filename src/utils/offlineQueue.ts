@@ -1,5 +1,5 @@
 import type { RoutineData } from '@/types/routine';
-import { Storage } from '@/utils/storage';
+import { Storage, StrictGeneralStorage } from '@/utils/storage';
 import { routineService } from '@/services/routine';
 import { getAuthSession } from '@/services/authSession';
 
@@ -99,7 +99,7 @@ async function appendToUserQueue(
 ): Promise<void> {
   const key = getUserQueueStorageKey(ownerId);
   let existingMap: Record<string, OfflinePendingRoutine> = {};
-  const raw = await Storage.getItem(key);
+  const raw = await StrictGeneralStorage.getItem(key);
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
@@ -123,7 +123,7 @@ async function appendToUserQueue(
     timestamp,
   };
 
-  await Storage.setItem(key, JSON.stringify(existingMap));
+  await StrictGeneralStorage.setItem(key, JSON.stringify(existingMap));
 }
 
 /**
@@ -139,7 +139,7 @@ async function appendToQuarantine(
   options?: { ownerId?: string; recoverable?: boolean }
 ): Promise<void> {
   let quarantineList: QuarantinedOfflineRoutine[] = [];
-  const raw = await Storage.getItem(OFFLINE_QUARANTINE_KEY);
+  const raw = await StrictGeneralStorage.getItem(OFFLINE_QUARANTINE_KEY);
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
@@ -159,7 +159,7 @@ async function appendToQuarantine(
     ...(options?.ownerId ? { ownerId: options.ownerId } : {}),
     ...(typeof options?.recoverable === 'boolean' ? { recoverable: options.recoverable } : {}),
   });
-  await Storage.setItem(OFFLINE_QUARANTINE_KEY, JSON.stringify(quarantineList));
+  await StrictGeneralStorage.setItem(OFFLINE_QUARANTINE_KEY, JSON.stringify(quarantineList));
 }
 
 /**
@@ -287,46 +287,64 @@ async function recoverQuarantinedForVerifiedUser(verifiedUserId: string): Promis
   }
 }
 
-/**
- * Migrates legacy un-scoped v1/v2 offline queues safely:
- * - If owner is verified via data.user, migrates to that user's v3 scoped queue.
- * - If owner cannot be safely determined, moves to quarantine rather than assigning to active user.
- */
-async function migrateLegacyQueues(): Promise<void> {
-  try {
-    // 1. Migrate legacy single-item key (v1)
-    const legacyV1Raw = await Storage.getItem(LEGACY_OFFLINE_KEY_V1);
-    if (legacyV1Raw) {
-      try {
-        const parsed = JSON.parse(legacyV1Raw) as { data?: Partial<RoutineData>; timestamp?: number };
-        if (parsed && parsed.data) {
-          const ownerId = parsed.data.user?.trim();
-          const dateKey = parsed.data.date || new Date().toISOString().split('T')[0];
-          if (ownerId) {
-            await appendToUserQueue(ownerId, dateKey, parsed.data, parsed.timestamp || Date.now());
-          } else {
-            await appendToQuarantine(
-              dateKey,
-              parsed.data,
-              parsed.timestamp || Date.now(),
-              'legacy_v1_missing_owner'
-            );
-          }
-        }
-      } catch {
-        // Corrupted legacy data
-      }
-      await Storage.removeItem(LEGACY_OFFLINE_KEY_V1).catch(() => {});
-    }
+let hasMigratedLegacyQueues = false;
+let legacyMigrationPromise: Promise<boolean> | null = null;
 
-    // 2. Migrate legacy multi-date key (v2)
-    const legacyV2Raw = await Storage.getItem(OFFLINE_ROUTINES_KEY_V2);
-    if (legacyV2Raw) {
+async function runLegacyQueueMigration(): Promise<boolean> {
+  let completedCleanly = true;
+
+  // 1. Migrate legacy single-item key (v1)
+  try {
+    const legacyV1Raw = await StrictGeneralStorage.getItem(LEGACY_OFFLINE_KEY_V1);
+    if (legacyV1Raw) {
+      let parsed: { data?: Partial<RoutineData>; timestamp?: number } | null = null;
+      let isCorruptJson = false;
       try {
-        const parsedMap = JSON.parse(legacyV2Raw) as Record<
+        parsed = JSON.parse(legacyV1Raw) as { data?: Partial<RoutineData>; timestamp?: number };
+      } catch {
+        isCorruptJson = true;
+      }
+
+      if (!isCorruptJson && parsed && parsed.data) {
+        const ownerId = parsed.data.user?.trim();
+        const dateKey = parsed.data.date || new Date().toISOString().split('T')[0];
+        if (ownerId) {
+          await appendToUserQueue(ownerId, dateKey, parsed.data, parsed.timestamp || Date.now());
+        } else {
+          await appendToQuarantine(
+            dateKey,
+            parsed.data,
+            parsed.timestamp || Date.now(),
+            'legacy_v1_missing_owner'
+          );
+        }
+      }
+
+      await StrictGeneralStorage.removeItem(LEGACY_OFFLINE_KEY_V1);
+    }
+  } catch {
+    completedCleanly = false;
+  }
+
+  // 2. Migrate legacy multi-date key (v2)
+  try {
+    const legacyV2Raw = await StrictGeneralStorage.getItem(OFFLINE_ROUTINES_KEY_V2);
+    if (legacyV2Raw) {
+      let parsedMap: Record<
+        string,
+        { data?: Partial<RoutineData>; timestamp?: number }
+      > | null = null;
+      let isCorruptJson = false;
+      try {
+        parsedMap = JSON.parse(legacyV2Raw) as Record<
           string,
           { data?: Partial<RoutineData>; timestamp?: number }
         >;
+      } catch {
+        isCorruptJson = true;
+      }
+
+      if (!isCorruptJson && parsedMap && typeof parsedMap === 'object') {
         for (const [dateKey, item] of Object.entries(parsedMap)) {
           if (!item || !item.data) continue;
           const ownerId = item.data.user?.trim();
@@ -341,14 +359,39 @@ async function migrateLegacyQueues(): Promise<void> {
             );
           }
         }
-      } catch {
-        // Corrupted legacy data
       }
-      await Storage.removeItem(OFFLINE_ROUTINES_KEY_V2).catch(() => {});
+
+      await StrictGeneralStorage.removeItem(OFFLINE_ROUTINES_KEY_V2);
     }
   } catch {
-    // Ignore migration errors
+    completedCleanly = false;
   }
+
+  if (completedCleanly) {
+    hasMigratedLegacyQueues = true;
+  }
+
+  return completedCleanly;
+}
+
+/**
+ * Migrates legacy un-scoped v1/v2 offline queues safely:
+ * - If owner is verified via data.user, migrates to that user's v3 scoped queue.
+ * - If owner cannot be safely determined, moves to quarantine rather than assigning to active user.
+ * Caches completion per runtime only when both legacy steps finish without failure.
+ */
+async function migrateLegacyQueues(): Promise<boolean> {
+  if (hasMigratedLegacyQueues) {
+    return true;
+  }
+
+  if (!legacyMigrationPromise) {
+    legacyMigrationPromise = runLegacyQueueMigration().finally(() => {
+      legacyMigrationPromise = null;
+    });
+  }
+
+  return await legacyMigrationPromise;
 }
 
 // Active flushes map: userId -> lock timestamp

@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -30,6 +31,24 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+function areUsersEqual(a: User | null, b: User | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a._id !== b._id ||
+    a.name !== b.name ||
+    a.email !== b.email ||
+    a.role !== b.role
+  ) {
+    return false;
+  }
+  try {
+    return JSON.stringify(a.settings ?? null) === JSON.stringify(b.settings ?? null);
+  } catch {
+    return false;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -37,6 +56,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Active session snapshot tracker to prevent background validation from overwriting newer logins or account switches
   const activeSessionRef = useRef<{ userId: string; token: string } | null>(null);
+  const userRef = useRef<User | null>(user);
+
+  useLayoutEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   // Initialize session on app startup
   useEffect(() => {
@@ -44,10 +68,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function initAuth() {
       try {
-        const savedToken = await authService.getSavedToken();
-        const savedUser = await authService.getSavedUser();
+        const savedSession = await authService.getSession();
+        const savedToken = savedSession?.token;
+        const savedUser = savedSession?.user;
 
-        if (savedToken && savedUser && savedUser._id) {
+        if (savedSession && savedToken && savedUser && savedUser._id) {
           const initialUserId = savedUser._id;
           const initialToken = savedToken;
 
@@ -68,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 activeSessionRef.current.userId === initialUserId &&
                 activeSessionRef.current.token === initialToken
               ) {
-                setUser(freshUser);
+                setUser((prev) => (areUsersEqual(prev, freshUser) ? prev : freshUser));
               }
             })
             .catch(async (err: any) => {
@@ -81,7 +106,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 activeSessionRef.current.token === initialToken
               ) {
                 activeSessionRef.current = null;
-                await authService.clearSession();
+                await authService.clearSession().catch(() => {});
                 setToken(null);
                 setUser(null);
                 try {
@@ -94,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
       } catch {
-        // Fallback
+        // Storage/session retrieval error -> remain unauthenticated cleanly
       } finally {
         if (!isCancelled) {
           setIsLoading(false);
@@ -172,16 +197,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = useCallback(async (): Promise<User | null> => {
     try {
       const freshUser = await authService.getCurrentUser();
-      setUser(freshUser);
+      setUser((prev) => (areUsersEqual(prev, freshUser) ? prev : freshUser));
       return freshUser;
     } catch (err: any) {
       if (err?.response?.status === 401) {
         await logout();
         return null;
       }
-      return user;
+      return userRef.current;
     }
-  }, [logout, user]);
+  }, [logout]);
 
   return (
     <AuthContext.Provider

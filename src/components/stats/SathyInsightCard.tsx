@@ -1,40 +1,21 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { Card } from '@/components/ui';
+import { ScaledText as Text } from '@/components/ui/Text';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  PrimitiveTokens,
-  TypographyScale,
-} from '@/theme/tokens.generated';
+import { PrimitiveTokens } from '@/theme/tokens.generated';
 
 export interface SathyInsightCardProps {
-  bestDayName?: string;
-  bestScore?: number;
-  bestWakeTime?: string;
-  isEmpty?: boolean;
-  onPressAction?: () => void;
+  periodTag: string;
+  message: string;
 }
 
-export function SathyInsightCard({
-  bestDayName,
-  bestScore,
-  bestWakeTime,
-  isEmpty = false,
-  onPressAction,
-}: SathyInsightCardProps) {
+export function SathyInsightCard({ periodTag, message }: SathyInsightCardProps) {
   const theme = useTheme();
-
-  const message = isEmpty
-    ? 'I will share insights after 3 days of logging. For now, just log one small step today.'
-    : bestDayName && bestScore
-      ? `Your best day this week was ${bestDayName} (${bestScore} pts). You woke at ${bestWakeTime || '06:00 AM'} that morning. Try an early start tomorrow.`
-      : 'Keep building daily consistency. Small steps create unstoppable momentum.';
+  const { width } = useWindowDimensions();
+  const isSmallPhone = width < 360;
 
   const avatarBg = theme.isDark
     ? 'rgba(91, 219, 139, 0.15)'
@@ -46,87 +27,99 @@ export function SathyInsightCard({
     ? PrimitiveTokens.color.fern[300]
     : PrimitiveTokens.color.forest[600];
   const borderColor = theme.isDark
-    ? 'rgba(91, 219, 139, 0.2)'
+    ? 'rgba(91, 219, 139, 0.22)'
     : PrimitiveTokens.color.fern[200];
 
   return (
-    <View
+    <Card
+      shadow="none"
+      padding={isSmallPhone ? 14 : PrimitiveTokens.space[4]}
+      radius={20}
       style={[
         styles.card,
         {
-          backgroundColor: theme.colors.surface,
           borderColor,
         },
       ]}>
-      <View style={[styles.avatarCircle, { backgroundColor: avatarBg }]}>
-        <Ionicons name="sparkles" size={17} color={iconColor} />
-      </View>
+      <View
+        style={styles.row}
+        accessible={true}
+        accessibilityRole="text"
+        accessibilityLabel={`Sathy noticed for ${periodTag}: ${message}`}>
+        <View
+          style={[
+            styles.avatarCircle,
+            {
+              backgroundColor: avatarBg,
+              width: isSmallPhone ? 36 : 40,
+              height: isSmallPhone ? 36 : 40,
+              borderRadius: isSmallPhone ? 12 : 14,
+            },
+          ]}>
+          <Ionicons name="sparkles" size={isSmallPhone ? 17 : 19} color={iconColor} />
+        </View>
 
-      <View style={styles.contentCol}>
-        <Text style={[styles.eyebrow, { color: eyebrowColor }]}>SATHY NOTICED</Text>
-        <Text style={[styles.messageText, { color: theme.colors.text }]}>{message}</Text>
-
-        {onPressAction && (
-          <Pressable
-            onPress={onPressAction}
-            accessibilityRole="button"
-            accessibilityLabel="Chat with Sathy"
-            style={({ pressed }) => [
-              styles.ctaBtn,
-              pressed && { opacity: 0.85 },
-            ]}>
-            <Text style={styles.ctaText}>Chat with Sathy</Text>
-          </Pressable>
-        )}
+        <View style={styles.contentCol}>
+          <View style={styles.eyebrowRow}>
+            <Text style={[styles.eyebrow, { color: eyebrowColor }]}>SATHY NOTICED</Text>
+            <View style={[styles.periodPill, { backgroundColor: theme.colors.surfaceAlt }]}>
+              <Text style={[styles.periodTag, { color: theme.colors.textSecondary }]}>
+                {periodTag}
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.messageText, { color: theme.colors.text }]}>
+            {message}
+          </Text>
+        </View>
       </View>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
+    borderWidth: 1,
+  },
+  row: {
     flexDirection: 'row',
     gap: PrimitiveTokens.space[3],
     alignItems: 'flex-start',
-    borderRadius: PrimitiveTokens.radius.xl,
-    padding: PrimitiveTokens.space[4],
-    borderWidth: 1,
   },
   avatarCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   contentCol: {
     flex: 1,
+    minWidth: 0,
+  },
+  eyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: PrimitiveTokens.space[2],
+    marginBottom: PrimitiveTokens.space[1],
   },
   eyebrow: {
-    fontSize: TypographyScale.captionSm.fontSize,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 3,
+    fontSize: 11,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    letterSpacing: 0.9,
+  },
+  periodPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: PrimitiveTokens.radius.full,
+  },
+  periodTag: {
+    fontSize: 10,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    letterSpacing: 0.4,
   },
   messageText: {
-    fontSize: 12.5,
-    fontFamily: TypographyScale.body.fontFamily,
-    lineHeight: 18,
-  },
-  ctaBtn: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#FBBF24', // Amber action
-    borderRadius: PrimitiveTokens.radius.md,
-    paddingHorizontal: PrimitiveTokens.space[3],
-    paddingVertical: PrimitiveTokens.space[2],
-    marginTop: PrimitiveTokens.space[2],
-  },
-  ctaText: {
-    fontSize: 11,
-    fontFamily: TypographyScale.bodyStrong.fontFamily,
-    fontWeight: '800',
-    color: '#0B3D2E',
+    fontSize: 13.5,
+    fontFamily: PrimitiveTokens.font.family.regular,
+    lineHeight: 20,
   },
 });

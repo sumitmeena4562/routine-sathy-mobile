@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -13,30 +13,33 @@ import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AmbientAtmosphere } from '@/components/ui';
+import { AmbientAtmosphere, Button } from '@/components/ui';
+import { ScaledText as Text } from '@/components/ui/Text';
 import {
-  ChartDayItem,
-  DayDetailData,
+  buildChartWeekData,
+  buildMonthData,
+  buildPeriodInsight,
+  buildStreakWeekDays,
+  type ChartDayItem,
+  computeProgressFetchError,
+  type DayDetailData,
   DayDetailModal,
-  HeatmapDayItem,
+  formatModalDate,
   MetricChartCard,
-  MetricType,
+  type MetricType,
   MonthlyHeatmapCard,
-  RangeType,
+  type RangeType,
+  resolveDayMetrics,
   SathyInsightCard,
   StatsSkeleton,
-  StreakDayItem,
   StreakHubCard,
 } from '@/components/stats';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/context/AuthContext';
 import { routineService } from '@/services/routine';
 import { Storage } from '@/utils/storage';
-import {
-  PrimitiveTokens,
-  TypographyScale,
-} from '@/theme/tokens.generated';
-import { formatLocalDate, WEEKDAY_NAMES_SHORT as WEEKDAY_NAMES } from '@/utils/dateTime';
+import { PrimitiveTokens } from '@/theme/tokens.generated';
+import { formatLocalDate, formatTime12hr, WEEKDAY_NAMES_SHORT } from '@/utils/dateTime';
 import { RoutineData, RoutineStats, UserGoals } from '@/types/routine';
 
 export default function StatsScreen() {
@@ -44,11 +47,14 @@ export default function StatsScreen() {
   const { user } = useAuth();
   const userId = user?._id;
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
+  const isSmallPhone = windowWidth < 360;
+  const isCompact = windowHeight < 720 || windowWidth < 380;
   const isTablet = windowWidth >= 768;
-  const containerMaxWidth = isTablet ? 520 : 440;
-  const horizontalPadding = isTablet ? 32 : 16;
+  const isLargeTablet = windowWidth >= 1024;
+  const containerMaxWidth = isLargeTablet ? 640 : isTablet ? 560 : 460;
+  const horizontalPadding = isTablet ? 32 : isSmallPhone ? 12 : isCompact ? 16 : 20;
 
   // Data State
   const [prevUserId, setPrevUserId] = useState<string | undefined>(userId);
@@ -62,7 +68,7 @@ export default function StatsScreen() {
   // Interactive UI Controls
   const [selectedMetric, setSelectedMetric] = useState<MetricType>('score');
   const [selectedRange, setSelectedRange] = useState<RangeType>('week');
-  const [weekOffset, setWeekOffset] = useState<number>(0); // 0 = current week, -1 = earlier, etc.
+  const [weekOffset, setWeekOffset] = useState<number>(0);
   const [isTableMode, setIsTableMode] = useState(false);
   const [selectedDayDetail, setSelectedDayDetail] = useState<DayDetailData | null>(null);
 
@@ -79,11 +85,18 @@ export default function StatsScreen() {
 
   // Stable references for SWR & account-isolation guards
   const statsRef = useRef<RoutineStats | null>(null);
+  const historyRef = useRef<RoutineData[]>([]);
+  const userIdRef = useRef<string | undefined>(userId);
+  const fetchInFlightRef = useRef(false);
+
   useEffect(() => {
     statsRef.current = stats;
   }, [stats]);
 
-  const userIdRef = useRef<string | undefined>(userId);
+  useEffect(() => {
+    historyRef.current = history;
+  }, [history]);
+
   useEffect(() => {
     userIdRef.current = userId;
   }, [userId]);
@@ -140,316 +153,233 @@ export default function StatsScreen() {
   }, [userId]);
 
   // Fetch Stats, Routine History & User Goals in parallel
-  const fetchData = useCallback(async (isManualRefresh = false) => {
-    const fetchUserId = userId;
-    if (!fetchUserId) {
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-
-    try {
-      if (!statsRef.current && !isManualRefresh) {
-        setLoading(true);
+  const fetchData = useCallback(
+    async (isManualRefresh = false) => {
+      const fetchUserId = userId;
+      if (!fetchUserId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
       }
-      setHasError(false);
-
-      if (__DEV__) {
-        console.log('📊 [STATS] Fetching stats, 40-day history, and goals...');
-      }
-
-      const [statsData, historyData, goalsData] = await Promise.all([
-        routineService.getRoutineStats().catch((err) => {
-          if (__DEV__) console.warn('⚠️ [STATS] Failed to load stats:', err);
-          return null;
-        }),
-        routineService.getRoutineHistory(1, 40).catch((err) => {
-          if (__DEV__) console.warn('⚠️ [STATS] Failed to load history:', err);
-          return [];
-        }),
-        routineService.getUserGoals().catch((err) => {
-          if (__DEV__) console.warn('⚠️ [STATS] Failed to load goals:', err);
-          return null;
-        }),
-      ]);
-
-      if (userIdRef.current !== fetchUserId) {
+      if (fetchInFlightRef.current && !isManualRefresh) {
         return;
       }
 
-      if (statsData) {
-        setStats(statsData);
-        Storage.setItem(`cached_stats_summary_${fetchUserId}`, JSON.stringify(statsData)).catch(() => {});
-        if (__DEV__) {
-          console.log('📈 [STATS] Loaded Stats:', {
-            currentStreak: statsData.currentStreak,
-            maxStreak: statsData.maxStreak,
-            totalDays: statsData.totalDays,
-            avgScore: statsData.avgScore,
-          });
+      fetchInFlightRef.current = true;
+      try {
+        const hasExistingData = Boolean(statsRef.current) || historyRef.current.length > 0;
+        if (!hasExistingData && !isManualRefresh) {
+          setLoading(true);
+        }
+        setHasError(false);
+
+        const [statsRes, historyRes, goalsRes] = await Promise.allSettled([
+          routineService.getRoutineStats(),
+          routineService.getRoutineHistory(1, 45),
+          routineService.getUserGoals(),
+        ]);
+
+        if (userIdRef.current !== fetchUserId) {
+          return;
+        }
+
+        const statsOk = statsRes.status === 'fulfilled';
+        const historyOk = historyRes.status === 'fulfilled';
+
+        if (statsOk) {
+          setStats(statsRes.value);
+          Storage.setItem(
+            `cached_stats_summary_${fetchUserId}`,
+            JSON.stringify(statsRes.value)
+          ).catch(() => {});
+        } else if (__DEV__) {
+          console.warn('⚠️ [STATS] Failed to load stats:', statsRes.reason);
+        }
+
+        if (historyOk) {
+          const nextHistory = historyRes.value ?? [];
+          setHistory(nextHistory);
+          if (nextHistory.length > 0) {
+            Storage.setItem(
+              `cached_stats_history_${fetchUserId}`,
+              JSON.stringify(nextHistory)
+            ).catch(() => {});
+          }
+        } else if (__DEV__) {
+          console.warn('⚠️ [STATS] Failed to load history:', historyRes.reason);
+        }
+
+        if (goalsRes.status === 'fulfilled' && goalsRes.value) {
+          setGoals(goalsRes.value);
+          Storage.setItem(
+            `cached_user_goals_${fetchUserId}`,
+            JSON.stringify(goalsRes.value)
+          ).catch(() => {});
+        }
+
+        const hasCachedStatsOrHistory =
+          Boolean(statsRef.current) || historyRef.current.length > 0;
+        const showError = computeProgressFetchError({
+          statsOk,
+          historyOk,
+          hasCachedStatsOrHistory,
+        });
+        setHasError(showError);
+      } finally {
+        fetchInFlightRef.current = false;
+        if (userIdRef.current === fetchUserId) {
+          setLoading(false);
+          setRefreshing(false);
         }
       }
-      if (historyData && historyData.length > 0) {
-        setHistory(historyData);
-        Storage.setItem(`cached_stats_history_${fetchUserId}`, JSON.stringify(historyData)).catch(() => {});
-        if (__DEV__) {
-          console.log(`📜 [STATS] Loaded History: ${historyData.length} records`);
-        }
-      }
-      if (goalsData) {
-        setGoals(goalsData);
-        Storage.setItem(`cached_user_goals_${fetchUserId}`, JSON.stringify(goalsData)).catch(() => {});
-      }
-    } catch (err) {
-      if (__DEV__) {
-        console.error('❌ [STATS] Error in fetchData:', err);
-      }
-      if (userIdRef.current === fetchUserId && !statsRef.current) {
-        setHasError(true);
-      }
-    } finally {
-      if (userIdRef.current === fetchUserId) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [userId]);
+    },
+    [userId]
+  );
+
+  // Refresh current local day anchor on focus/pull-to-refresh (handles midnight rollover cleanly)
+  const [activeDateKey, setActiveDateKey] = useState(() => formatLocalDate(new Date()));
 
   useFocusEffect(
     useCallback(() => {
+      const currentKey = formatLocalDate(new Date());
+      setActiveDateKey((prev) => (prev === currentKey ? prev : currentKey));
       fetchData(false);
     }, [fetchData])
   );
 
   const onRefresh = useCallback(() => {
+    const currentKey = formatLocalDate(new Date());
+    setActiveDateKey((prev) => (prev === currentKey ? prev : currentKey));
     setRefreshing(true);
     fetchData(true);
   }, [fetchData]);
 
-  // Build a lookup map of historical routines by YYYY-MM-DD
-  const routinesByDate = new Map<string, RoutineData>();
-  for (const r of history) {
-    if (r.date) routinesByDate.set(r.date, r);
-  }
-
-  // Also build score map from server stats last7DaysScores for seamless fallback
-  const statsScoresMap = new Map<string, number>();
-  if (stats?.last7DaysScores) {
-    for (const item of stats.last7DaysScores) {
-      statsScoresMap.set(item.date, item.score);
+  const routinesByDate = useMemo(() => {
+    const map = new Map<string, RoutineData>();
+    for (const r of history) {
+      if (r.date) map.set(r.date, r);
     }
-  }
+    return map;
+  }, [history]);
 
-  const today = new Date();
-  const todayStr = formatLocalDate(today);
-
-  const targetWater = goals?.targetWater ?? 3.0;
-  const targetStudy = goals?.targetStudy ?? 4.0;
-  const targetWakeUpStr = goals?.targetWakeUp ?? '06:00';
-  const [th, tm] = targetWakeUpStr.split(':').map(Number);
-  const targetWakeMins = (th || 0) * 60 + (tm || 0);
-
-  // 1. Generate 7 days for the Sunrise Streak Path (last 6 days leading up to Today)
-  const streakWeekDays: StreakDayItem[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    const dStr = formatLocalDate(d);
-    const r = routinesByDate.get(dStr);
-    const scoreVal = r?.score ?? statsScoresMap.get(dStr) ?? 0;
-    streakWeekDays.push({
-      day: i === 0 ? 'Today' : WEEKDAY_NAMES[d.getDay()],
-      score: scoreVal,
-      isToday: i === 0,
-    });
-  }
-
-  // 2. Generate Days for the Chart (Week or Month view)
-  const currentDayIndex = today.getDay();
-  const chartDays: ChartDayItem[] = [];
-  const startOfWeek = new Date(today);
-  startOfWeek.setDate(today.getDate() - currentDayIndex + weekOffset * 7);
-
-  const endOfWeek = new Date(startOfWeek);
-  endOfWeek.setDate(startOfWeek.getDate() + 6);
-
-  const startMonth = startOfWeek.toLocaleString('en-US', { month: 'short' });
-  const endMonth = endOfWeek.toLocaleString('en-US', { month: 'short' });
-  const weekLabel =
-    startMonth === endMonth
-      ? `${startMonth} ${startOfWeek.getDate()} – ${endOfWeek.getDate()}`
-      : `${startMonth} ${startOfWeek.getDate()} – ${endMonth} ${endOfWeek.getDate()}`;
-
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(startOfWeek);
-    d.setDate(startOfWeek.getDate() + i);
-    const dStr = formatLocalDate(d);
-    const r = routinesByDate.get(dStr);
-
-    const water = r?.waterIntake ?? 0;
-    const study = r?.studyHours ?? 0;
-    const wake = r?.wakeUpTime;
-
-    // Calculate exact score breakdown using user's real targets
-    const waterPts = Math.min(30, Math.round((water / targetWater) * 30));
-    const studyPts = Math.min(40, Math.round((study / targetStudy) * 40));
-    let wakePts = 0;
-    if (wake) {
-      const [h, m] = wake.split(':').map(Number);
-      const mins = (h || 0) * 60 + (m || 0);
-      if (mins <= targetWakeMins) {
-        wakePts = 30;
-      } else if (mins < targetWakeMins + 240) {
-        wakePts = Math.max(0, Math.round(30 - ((mins - targetWakeMins) / 240) * 30));
+  const statsScoresMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (stats?.last7DaysScores) {
+      for (const item of stats.last7DaysScores) {
+        map.set(item.date, item.score);
       }
     }
+    return map;
+  }, [stats]);
 
-    const recordedScore = r?.score ?? statsScoresMap.get(dStr) ?? (waterPts + studyPts + wakePts);
+  const today = useMemo(() => {
+    const [y, m, d] = activeDateKey.split('-').map(Number);
+    return y && m && d ? new Date(y, m - 1, d) : new Date();
+  }, [activeDateKey]);
+  const todayStr = activeDateKey;
 
-    chartDays.push({
-      dayName: dStr === todayStr ? 'Today' : WEEKDAY_NAMES[d.getDay()],
-      dayNumber: d.getDate(),
-      dateStr: dStr,
-      isToday: dStr === todayStr,
-      score: recordedScore,
-      waterIntake: water,
-      studyHours: study,
-      wakeMinutesFromTarget: 0,
-      wakeUpTime: wake,
-      wakePts,
-      waterPts,
-      studyPts,
-    });
-  }
+  const streakWeekDays = useMemo(
+    () => buildStreakWeekDays(today, routinesByDate, statsScoresMap),
+    [today, routinesByDate, statsScoresMap]
+  );
 
-  // Dynamic Average Score for the active view
-  const activeScores = chartDays.filter((d) => d.score > 0).map((d) => d.score);
-  const dynamicAvgScore =
-    activeScores.length > 0
-      ? Math.round(activeScores.reduce((a, b) => a + b, 0) / activeScores.length)
-      : stats?.avgScore || 0;
+  const weekData = useMemo(
+    () =>
+      buildChartWeekData({
+        today,
+        weekOffset,
+        routinesByDate,
+        statsScoresMap,
+        goals,
+      }),
+    [today, weekOffset, routinesByDate, statsScoresMap, goals]
+  );
 
-  // 3. Generate Monthly Heatmap Days
-  const curYear = today.getFullYear();
-  const curMonth = today.getMonth();
-  const totalDaysInCurMonth = new Date(curYear, curMonth + 1, 0).getDate();
-  const firstDayOfMonth = new Date(curYear, curMonth, 1).getDay(); // 0 = Sun
-
-  const heatmapDays: HeatmapDayItem[] = [];
-  for (let dayNum = 1; dayNum <= totalDaysInCurMonth; dayNum++) {
-    const d = new Date(curYear, curMonth, dayNum);
-    const dStr = formatLocalDate(d);
-    const r = routinesByDate.get(dStr);
-    heatmapDays.push({
-      dayNumber: dayNum,
-      dateStr: dStr,
-      score: r?.score || 0,
-      isToday: dStr === todayStr,
-      hasData: Boolean(r),
-    });
-  }
-
-  // 4. Determine Sathy's Best Day Insight
-  let bestDayItem: ChartDayItem | null = null;
-  for (const d of chartDays) {
-    if (!bestDayItem || d.score > bestDayItem.score) {
-      bestDayItem = d;
-    }
-  }
+  const monthData = useMemo(
+    () =>
+      buildMonthData({
+        today,
+        routinesByDate,
+        statsScoresMap,
+        goals,
+      }),
+    [today, routinesByDate, statsScoresMap, goals]
+  );
 
   const isEmpty = (stats?.totalDays || 0) === 0 && history.length === 0;
+  const activeAvgScore = selectedRange === 'month' ? monthData.avgScore : weekData.avgScore;
+  const activeBestDay = selectedRange === 'month' ? monthData.bestDay : weekData.bestDay;
 
-  const formatModalDate = (dStr: string, isToday: boolean, dayName: string) => {
-    if (isToday) {
-      return 'TODAY, ' + today.toLocaleString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
-    }
-    const [y, m, d] = dStr.split('-').map(Number);
-    const dateObj = new Date(y, (m || 1) - 1, d || 1);
-    const mName = dateObj.toLocaleString('en-US', { month: 'short' }).toUpperCase();
-    return `${dayName.toUpperCase()}, ${mName} ${d}`;
-  };
+  const insight = useMemo(
+    () =>
+      buildPeriodInsight({
+        range: selectedRange,
+        weekOffset,
+        weekLabel: weekData.weekLabel,
+        monthName: monthData.monthName,
+        isEmpty,
+        bestDay: activeBestDay,
+      }),
+    [selectedRange, weekOffset, weekData.weekLabel, monthData.monthName, isEmpty, activeBestDay]
+  );
 
-  const formatTimeAMPM = (timeStr?: string | null): string | undefined => {
-    if (!timeStr) return undefined;
-    const [hStr, mStr] = timeStr.split(':');
-    const h = parseInt(hStr, 10);
-    const m = mStr || '00';
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    const displayH = h % 12 || 12;
-    return `${displayH}:${m} ${ampm}`;
-  };
+  const handleOpenDayModal = useCallback(
+    (day: ChartDayItem) => {
+      setSelectedDayDetail({
+        dayName: day.dayName,
+        dateStr: formatModalDate(day.dateStr, day.isToday, day.dayName, today),
+        score: day.score,
+        wakeUpTime: day.wakeUpTime ? formatTime12hr(day.wakeUpTime) : undefined,
+        wakePts: day.wakePts,
+        waterIntake: day.waterIntake,
+        waterPts: day.waterPts,
+        studyHours: day.studyHours,
+        studyPts: day.studyPts,
+      });
+    },
+    [today]
+  );
 
-  // Handler when user taps any day in chart or heatmap
-  const handleOpenDayModal = (day: ChartDayItem) => {
-    if (__DEV__) {
-      console.log(`👆 [USER ACTION] Inspected Day: ${day.dayName} (${day.dateStr}) | Score: ${day.score} | Wake: ${day.wakeUpTime || 'N/A'} | Water: ${day.waterIntake}L | Study: ${day.studyHours}h`);
-    }
-    setSelectedDayDetail({
-      dayName: day.dayName,
-      dateStr: formatModalDate(day.dateStr, day.isToday, day.dayName),
-      score: day.score,
-      wakeUpTime: day.wakeUpTime ? formatTimeAMPM(day.wakeUpTime) : undefined,
-      wakePts: day.wakePts,
-      waterIntake: day.waterIntake,
-      waterPts: day.waterPts,
-      studyHours: day.studyHours,
-      studyPts: day.studyPts,
-    });
-  };
+  const handleOpenHeatmapDayModal = useCallback(
+    (dayNumber: number) => {
+      const d = new Date(monthData.year, monthData.month, dayNumber);
+      const dStr = formatLocalDate(d);
+      const isTodayDay = dStr === todayStr;
+      const resolved = resolveDayMetrics(
+        dStr,
+        routinesByDate.get(dStr),
+        statsScoresMap.get(dStr),
+        goals
+      );
+      const dayName = isTodayDay ? 'Today' : WEEKDAY_NAMES_SHORT[d.getDay()];
 
-  const handleOpenHeatmapDayModal = (dayNumber: number) => {
-    const year = today.getFullYear();
-    const month = today.getMonth();
-    const d = new Date(year, month, dayNumber);
-    const dStr = formatLocalDate(d);
-    const r = routinesByDate.get(dStr);
-    const isTodayDay = dStr === todayStr;
-
-    const water = r?.waterIntake ?? 0;
-    const study = r?.studyHours ?? 0;
-    const wake = r?.wakeUpTime;
-
-    const waterPts = Math.min(30, Math.round((water / targetWater) * 30));
-    const studyPts = Math.min(40, Math.round((study / targetStudy) * 40));
-    let wakePts = 0;
-    if (wake) {
-      const [h, m] = wake.split(':').map(Number);
-      const mins = (h || 0) * 60 + (m || 0);
-      if (mins <= targetWakeMins) {
-        wakePts = 30;
-      } else if (mins < targetWakeMins + 240) {
-        wakePts = Math.max(0, Math.round(30 - ((mins - targetWakeMins) / 240) * 30));
-      }
-    }
-
-    const score = r?.score ?? statsScoresMap.get(dStr) ?? (waterPts + studyPts + wakePts);
-    const dayName = isTodayDay ? 'Today' : WEEKDAY_NAMES[d.getDay()];
-
-    setSelectedDayDetail({
-      dayName,
-      dateStr: formatModalDate(dStr, isTodayDay, dayName),
-      score,
-      wakeUpTime: wake ? formatTimeAMPM(wake) : undefined,
-      wakePts,
-      waterIntake: water,
-      waterPts,
-      studyHours: study,
-      studyPts,
-    });
-  };
+      setSelectedDayDetail({
+        dayName,
+        dateStr: formatModalDate(dStr, isTodayDay, dayName, today),
+        score: resolved.score,
+        wakeUpTime: resolved.wakeUpTime ? formatTime12hr(resolved.wakeUpTime) : undefined,
+        wakePts: resolved.wakePts,
+        waterIntake: resolved.waterIntake,
+        waterPts: resolved.waterPts,
+        studyHours: resolved.studyHours,
+        studyPts: resolved.studyPts,
+      });
+    },
+    [monthData.year, monthData.month, todayStr, routinesByDate, statsScoresMap, goals, today]
+  );
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <AmbientAtmosphere />
 
-      {/* Screen Header */}
+      {/* Screen Header (Matches TodayHeader layout & typography) */}
       <View
         style={[
           styles.headerBar,
           {
             backgroundColor: theme.colors.background,
-            paddingTop: insets.top + (theme.isDark ? 8 : 10),
+            paddingTop: insets.top + (Platform.OS === 'android' ? 12 : 8),
             paddingLeft: insets.left + horizontalPadding,
             paddingRight: insets.right + horizontalPadding,
           },
@@ -460,13 +390,21 @@ export default function StatsScreen() {
               styles.headerEyebrow,
               {
                 color: theme.isDark
-                  ? PrimitiveTokens.color.fern[400]
+                  ? theme.colors.success
                   : PrimitiveTokens.color.forest[600],
               },
             ]}>
             PROGRESS
           </Text>
-          <Text style={[styles.title, { color: theme.colors.text }]}>
+          <Text
+            style={[
+              styles.title,
+              {
+                color: theme.colors.text,
+                fontSize: isTablet ? 28 : isSmallPhone ? 22 : 24,
+                lineHeight: isTablet ? 34 : isSmallPhone ? 28 : 30,
+              },
+            ]}>
             Your consistency
           </Text>
           <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
@@ -493,52 +431,116 @@ export default function StatsScreen() {
             paddingRight: insets.right + horizontalPadding,
           },
         ]}>
-        {loading && !stats ? (
+        {loading && !stats && history.length === 0 ? (
           <StatsSkeleton />
-        ) : hasError && !stats ? (
-          <View style={styles.errorContainer}>
-            <Ionicons name="cloud-offline-outline" size={32} color={theme.colors.textMuted} />
+        ) : hasError && !stats && history.length === 0 ? (
+          <View
+            style={[
+              styles.errorContainer,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}>
+            <View style={[styles.errorIconWrap, { backgroundColor: theme.colors.surfaceAlt }]}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={26}
+                color={theme.colors.textSecondary}
+              />
+            </View>
             <Text style={[styles.errorTitle, { color: theme.colors.text }]}>
               {"Couldn't load progress"}
             </Text>
             <Text style={[styles.errorSubtitle, { color: theme.colors.textSecondary }]}>
-              Check your connection and tap below to retry.
+              Check your connection and tap retry to load your consistency history.
             </Text>
-            <Pressable
-              onPress={() => fetchData(true)}
-              accessibilityRole="button"
+            <Button
+              title="Retry"
+              variant="secondary"
+              size="md"
+              onPress={() => fetchData(false)}
               accessibilityLabel="Retry loading progress"
-              style={[styles.retryBtn, { backgroundColor: theme.colors.surfaceAlt }]}>
-              <Ionicons name="refresh" size={15} color={theme.colors.text} />
-              <Text style={[styles.retryBtnText, { color: theme.colors.text }]}>
-                Retry
-              </Text>
-            </Pressable>
+              icon={<Ionicons name="refresh" size={16} color={theme.colors.text} />}
+            />
           </View>
         ) : (
           <View style={styles.content}>
-            {/* 1. Streak & Sunrise Path Hub Card */}
+            {/* 1. Streak & Sunrise Path Hero Card */}
             <StreakHubCard
               currentStreak={stats?.currentStreak || 0}
               maxStreak={stats?.maxStreak || 0}
-              avgScore={dynamicAvgScore}
+              avgScore={activeAvgScore}
               totalDays={stats?.totalDays || 0}
               weekDays={streakWeekDays}
               range={selectedRange}
               isEmpty={isEmpty}
             />
 
-            {/* 2. Interactive Trends: 7-Day Week Bar Chart or 30-Day Monthly Heatmap */}
+            {/* 2. Trends Section Heading with Inline Week / Month Selector */}
+            <View style={styles.sectionHeadingRow}>
+              <Text style={[styles.sectionHeading, { color: theme.colors.textSecondary }]}>
+                TRENDS
+              </Text>
+
+              <View
+                style={[
+                  styles.rangeSegTrack,
+                  {
+                    backgroundColor: theme.colors.surfaceAlt,
+                    borderColor: theme.colors.border,
+                  },
+                ]}>
+                {(['week', 'month'] as RangeType[]).map((r) => {
+                  const isActive = selectedRange === r;
+                  const label = r === 'week' ? 'Week' : 'Month';
+                  return (
+                    <Pressable
+                      key={r}
+                      onPress={() => setSelectedRange(r)}
+                      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isActive }}
+                      accessibilityLabel={`${label} view`}
+                      style={[
+                        styles.rangeSegBtn,
+                        isActive && [
+                          styles.rangeSegBtnActive,
+                          {
+                            backgroundColor: theme.colors.surface,
+                            borderColor: theme.colors.borderSubtle,
+                          },
+                        ],
+                      ]}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.rangeSegBtnText,
+                          {
+                            color: isActive ? theme.colors.text : theme.colors.textSecondary,
+                            fontFamily: isActive
+                              ? PrimitiveTokens.font.family.extrabold
+                              : PrimitiveTokens.font.family.semibold,
+                          },
+                        ]}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
             {selectedRange === 'week' ? (
               <MetricChartCard
-                days={chartDays}
+                days={weekData.days}
                 selectedMetric={selectedMetric}
                 onSelectMetric={setSelectedMetric}
-                selectedRange={selectedRange}
-                onSelectRange={setSelectedRange}
                 weekOffset={weekOffset}
-                onNavigateWeek={(dir) => setWeekOffset((prev) => prev + dir)}
-                weekLabel={weekLabel}
+                onNavigateWeek={(dir) =>
+                  setWeekOffset((prev) => Math.max(-2, Math.min(0, prev + dir)))
+                }
+                weekLabel={weekData.weekLabel}
                 isTableMode={isTableMode}
                 onToggleTableMode={() => setIsTableMode((prev) => !prev)}
                 onSelectDay={handleOpenDayModal}
@@ -546,69 +548,16 @@ export default function StatsScreen() {
                 isEmpty={isEmpty}
               />
             ) : (
-              <View style={styles.monthSection}>
-                {/* Clean Range Switcher Header for Month View */}
-                <View
-                  style={[
-                    styles.monthRangeBar,
-                    {
-                      backgroundColor: theme.colors.surface,
-                      borderColor: theme.colors.border,
-                    },
-                  ]}>
-                  <View style={[styles.rangeSegTrack, { backgroundColor: theme.colors.surfaceAlt }]}>
-                    <Pressable
-                      onPress={() => setSelectedRange('week')}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: false }}
-                      style={styles.rangeSegBtn}>
-                      <Text style={[styles.rangeSegBtnText, { color: theme.colors.textSecondary }]}>
-                        Week
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setSelectedRange('month')}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: true }}
-                      style={[
-                        styles.rangeSegBtn,
-                        styles.rangeSegBtnActive,
-                        { backgroundColor: theme.colors.surface },
-                      ]}>
-                      <Text style={[styles.rangeSegBtnText, { color: theme.colors.text, fontWeight: '800' }]}>
-                        Month
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-
-                {/* 30-Day Interactive Calendar Heatmap */}
-                <MonthlyHeatmapCard
-                  monthName={today.toLocaleString('en-US', { month: 'long' })}
-                  days={heatmapDays}
-                  firstDayOffset={firstDayOfMonth}
-                  onSelectDay={handleOpenHeatmapDayModal}
-                />
-              </View>
+              <MonthlyHeatmapCard
+                monthName={monthData.monthName}
+                days={monthData.days}
+                firstDayOffset={monthData.firstDayOffset}
+                onSelectDay={handleOpenHeatmapDayModal}
+              />
             )}
 
-            {/* 3. Sathy Companion Reflection Card */}
-            <SathyInsightCard
-              bestDayName={
-                bestDayItem && bestDayItem.score > 0
-                  ? bestDayItem.isToday
-                    ? 'today'
-                    : bestDayItem.dayName
-                  : undefined
-              }
-              bestScore={bestDayItem && bestDayItem.score > 0 ? bestDayItem.score : undefined}
-              bestWakeTime={
-                bestDayItem && bestDayItem.score > 0
-                  ? formatTimeAMPM(bestDayItem.wakeUpTime)
-                  : undefined
-              }
-              isEmpty={isEmpty}
-            />
+            {/* 3. Sathy Companion Insight Card */}
+            <SathyInsightCard periodTag={insight.periodTag} message={insight.message} />
           </View>
         )}
       </ScrollView>
@@ -629,36 +578,34 @@ const styles = StyleSheet.create({
   },
   headerBar: {
     zIndex: 10,
-    paddingBottom: 6,
+    paddingBottom: PrimitiveTokens.space[2],
   },
   headerBarInner: {
     width: '100%',
     alignSelf: 'center',
   },
   headerEyebrow: {
-    fontSize: 10,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    lineHeight: 16,
+    letterSpacing: 1.0,
     textTransform: 'uppercase',
-    marginBottom: 2,
   },
   title: {
-    fontSize: 24,
-    fontFamily: TypographyScale.h2.fontFamily,
-    fontWeight: '800',
-    letterSpacing: -0.6,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+    letterSpacing: -0.5,
+    marginTop: PrimitiveTokens.space['0_5'],
   },
   subtitle: {
-    fontSize: 12,
-    fontFamily: TypographyScale.bodySm.fontFamily,
-    lineHeight: 17,
+    fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    lineHeight: 18,
     marginTop: 2,
   },
   scrollContent: {
     width: '100%',
     alignSelf: 'center',
-    paddingTop: 6,
+    paddingTop: PrimitiveTokens.space[2],
   },
   content: {
     width: '100%',
@@ -667,63 +614,72 @@ const styles = StyleSheet.create({
   errorContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 48,
-    paddingHorizontal: 24,
-    gap: 8,
+    paddingVertical: PrimitiveTokens.space[8],
+    paddingHorizontal: PrimitiveTokens.space[6],
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: PrimitiveTokens.space['2_5'],
+    marginTop: PrimitiveTokens.space[2],
+  },
+  errorIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: PrimitiveTokens.space[1],
   },
   errorTitle: {
-    fontSize: 16,
-    fontFamily: TypographyScale.bodyStrong.fontFamily,
-    fontWeight: '700',
-    marginTop: 4,
+    fontSize: 17,
+    fontFamily: PrimitiveTokens.font.family.bold,
   },
   errorSubtitle: {
-    fontSize: 13,
-    fontFamily: TypographyScale.body.fontFamily,
+    fontSize: 13.5,
+    fontFamily: PrimitiveTokens.font.family.regular,
+    lineHeight: 19,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: PrimitiveTokens.space[2],
   },
-  retryBtn: {
+  sectionHeadingRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 16,
+    justifyContent: 'space-between',
+    gap: PrimitiveTokens.space[2],
+    marginTop: PrimitiveTokens.space[1],
+    paddingHorizontal: PrimitiveTokens.space[1],
   },
-  retryBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  monthSection: {
-    gap: PrimitiveTokens.space[3],
-  },
-  monthRangeBar: {
-    padding: PrimitiveTokens.space[1],
-    borderRadius: PrimitiveTokens.radius['2xl'],
-    borderWidth: 1,
+  sectionHeading: {
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    lineHeight: 16,
+    letterSpacing: 1.0,
   },
   rangeSegTrack: {
     flexDirection: 'row',
     borderRadius: PrimitiveTokens.radius.lg,
+    borderWidth: 1,
     padding: 3,
+    gap: 3,
   },
   rangeSegBtn: {
-    flex: 1,
-    paddingVertical: 7,
+    minHeight: 32,
+    minWidth: 68,
+    paddingHorizontal: PrimitiveTokens.space[3],
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: PrimitiveTokens.radius.md,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   rangeSegBtnActive: {
-    shadowColor: '#000',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.12,
     shadowRadius: 2,
     elevation: 2,
   },
   rangeSegBtnText: {
-    fontSize: TypographyScale.captionSm.fontSize,
-    fontFamily: TypographyScale.captionSm.fontFamily,
+    fontSize: 12.5,
   },
 });

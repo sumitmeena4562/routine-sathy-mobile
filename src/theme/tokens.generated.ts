@@ -4,7 +4,7 @@
  * ============================================================================
  * GENERATED, DO NOT EDIT DIRECTLY.
  * Source: design-tokens/tokens.json
- * Generated at: 2026-11-30T05:22:45.298Z
+ * Generated at: 2026-12-03T16:24:37.677Z
  * ============================================================================
  */
 
@@ -66,6 +66,13 @@ export const PrimitiveTokens = {
       "700": "#4338CA",
       "800": "#3730A3",
       "900": "#312E81"
+    },
+    "purple": {
+      "100": "#F3E8FF",
+      "400": "#C084FC",
+      "500": "#A855F7",
+      "600": "#9333EA",
+      "700": "#7E22CE"
     },
     "rose": {
       "50": "#FEF2F2",
@@ -447,6 +454,13 @@ export const ComponentTokens = {
   },
   "habitRow": {
     "minHeight": 64
+  },
+  "toast": {
+    "minHeight": 42,
+    "maxWidth": 420,
+    "maxWidthTablet": 480,
+    "horizontalGutter": 16,
+    "bottomClearance": 12
   },
   "brandLandscape": {
     "skyTop": "#0A3326",

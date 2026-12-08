@@ -1,45 +1,26 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  LayoutChangeEvent,
   Pressable,
   StyleSheet,
-  Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Line } from 'react-native-svg';
 
 import { Card } from '@/components/ui';
+import { ScaledText as Text } from '@/components/ui/Text';
 import { useTheme } from '@/hooks/use-theme';
-import {
-  PrimitiveTokens,
-  TypographyScale,
-} from '@/theme/tokens.generated';
-
-import { UserGoals } from '@/types/routine';
-
-export type MetricType = 'score' | 'water' | 'study' | 'wake';
-export type RangeType = 'week' | 'month';
-
-export interface ChartDayItem {
-  dayName: string;
-  dayNumber: number;
-  dateStr: string;
-  isToday: boolean;
-  score: number;
-  waterIntake: number;
-  studyHours: number;
-  wakeMinutesFromTarget: number;
-  wakeUpTime?: string | null;
-  wakePts: number;
-  waterPts: number;
-  studyPts: number;
-}
+import { PrimitiveTokens } from '@/theme/tokens.generated';
+import type { UserGoals } from '@/types/routine';
+import { formatTime12hr } from '@/utils/dateTime';
+import { type ChartDayItem, type MetricType, sanitizeGoals } from './progressUtils';
 
 export interface MetricChartCardProps {
   days: ChartDayItem[];
   selectedMetric: MetricType;
   onSelectMetric: (m: MetricType) => void;
-  selectedRange: RangeType;
-  onSelectRange: (r: RangeType) => void;
   weekOffset: number;
   onNavigateWeek: (direction: number) => void;
   weekLabel: string;
@@ -50,12 +31,17 @@ export interface MetricChartCardProps {
   isEmpty?: boolean;
 }
 
+const METRIC_LABELS: Record<MetricType, string> = {
+  score: 'Score',
+  water: 'Water',
+  study: 'Study',
+  wake: 'Wake-up',
+};
+
 export function MetricChartCard({
   days,
   selectedMetric,
   onSelectMetric,
-  selectedRange,
-  onSelectRange,
   weekOffset,
   onNavigateWeek,
   weekLabel,
@@ -66,131 +52,145 @@ export function MetricChartCard({
   isEmpty = false,
 }: MetricChartCardProps) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const isSmallPhone = width < 360;
 
-  const targetWater = userGoals?.targetWater ?? 3.0;
-  const targetStudy = userGoals?.targetStudy ?? 4.0;
-  const targetWakeUp = userGoals?.targetWakeUp ?? '06:00';
+  const [chartWidth, setChartWidth] = useState(0);
+  const [trackLayout, setTrackLayout] = useState<{ y: number; height: number } | null>(null);
 
-  // Metric configurations matching the prototype and user goals
+  const safeGoals = sanitizeGoals(userGoals);
+  const targetWater = safeGoals.targetWater;
+  const targetStudy = safeGoals.targetStudy;
+  const targetWakeFormatted = formatTime12hr(safeGoals.targetWakeUp);
+
   const metricConfigs = {
     score: {
       color: theme.colors.success,
+      labelColor: theme.isDark ? theme.colors.success : PrimitiveTokens.color.fern[600],
       max: 100,
       goal: 60,
       goalLabel: 'Streak line: score 60',
       title: 'Daily score',
       getValue: (d: ChartDayItem) => d.score,
       getLabel: (d: ChartDayItem) => (d.score > 0 ? `${d.score}` : '—'),
+      getA11yValue: (d: ChartDayItem) => (d.score > 0 ? `${d.score} out of 100` : 'no score logged'),
     },
     water: {
-      color: theme.isDark ? PrimitiveTokens.color.sky[400] : '#0284C7',
+      color: theme.isDark ? PrimitiveTokens.color.sky[400] : PrimitiveTokens.color.sky[600],
+      labelColor: theme.isDark ? PrimitiveTokens.color.sky[400] : PrimitiveTokens.color.sky[700],
       max: Math.max(3.5, targetWater + 0.5),
       goal: targetWater,
       goalLabel: `Goal: ${targetWater.toFixed(1)}L`,
       title: 'Water (litres)',
       getValue: (d: ChartDayItem) => d.waterIntake,
       getLabel: (d: ChartDayItem) => (d.waterIntake > 0 ? `${d.waterIntake.toFixed(1)}L` : '—'),
+      getA11yValue: (d: ChartDayItem) =>
+        d.waterIntake > 0 ? `${d.waterIntake.toFixed(1)} litres` : 'no water logged',
     },
     study: {
-      color: theme.isDark ? PrimitiveTokens.color.indigo[400] : '#6366F1',
+      color: theme.isDark ? PrimitiveTokens.color.indigo[400] : PrimitiveTokens.color.indigo[600],
+      labelColor: theme.isDark ? PrimitiveTokens.color.indigo[400] : PrimitiveTokens.color.indigo[600],
       max: Math.max(5.5, targetStudy + 1.5),
       goal: targetStudy,
       goalLabel: `Goal: ${targetStudy.toFixed(1)}h`,
       title: 'Study (hours)',
       getValue: (d: ChartDayItem) => d.studyHours,
       getLabel: (d: ChartDayItem) => (d.studyHours > 0 ? `${d.studyHours.toFixed(1)}h` : '—'),
+      getA11yValue: (d: ChartDayItem) =>
+        d.studyHours > 0 ? `${d.studyHours.toFixed(1)} hours` : 'no study logged',
     },
     wake: {
-      color: theme.isDark ? PrimitiveTokens.color.amber[400] : PrimitiveTokens.color.amber[600],
-      max: 30,
+      color: theme.isDark ? PrimitiveTokens.color.amber[400] : PrimitiveTokens.color.amber[500],
+      labelColor: theme.isDark ? PrimitiveTokens.color.amber[400] : PrimitiveTokens.color.amber[700],
+      max: 34,
       goal: 30,
-      goalLabel: `Goal: ${targetWakeUp} (30 pts)`,
+      goalLabel: `Goal: ${targetWakeFormatted} (30 pts)`,
       title: 'Wake-up consistency',
       getValue: (d: ChartDayItem) => d.wakePts,
-      getLabel: (d: ChartDayItem) => d.wakeUpTime || '—',
+      getLabel: (d: ChartDayItem) => (d.wakeUpTime ? formatTime12hr(d.wakeUpTime) : '—'),
+      getA11yValue: (d: ChartDayItem) =>
+        d.wakeUpTime ? `${formatTime12hr(d.wakeUpTime)}, ${d.wakePts} points` : 'no wake-up logged',
     },
   };
 
   const currentConfig = metricConfigs[selectedMetric];
+  const goalRatio = Math.max(0, Math.min(1, currentConfig.goal / currentConfig.max));
+  const goalStrokeColor = theme.isDark ? 'rgba(207, 227, 214, 0.38)' : 'rgba(11, 61, 46, 0.25)';
+
+  const handleChartAreaLayout = (e: LayoutChangeEvent) => {
+    const nextWidth = Math.round(e.nativeEvent.layout.width);
+    if (nextWidth > 0 && nextWidth !== chartWidth) {
+      setChartWidth(nextWidth);
+    }
+  };
+
+  const handleTrackLayout = (e: LayoutChangeEvent) => {
+    const { y, height } = e.nativeEvent.layout;
+    if (
+      height > 0 &&
+      (!trackLayout || Math.abs(trackLayout.y - y) > 0.5 || Math.abs(trackLayout.height - height) > 0.5)
+    ) {
+      setTrackLayout({ y, height });
+    }
+  };
+
+  const weekSubLabel =
+    weekOffset === 0
+      ? 'This week'
+      : weekOffset === -1
+        ? '1 week ago'
+        : `${Math.abs(weekOffset)} weeks ago`;
+
+  const prevDisabled = weekOffset <= -2;
+  const nextDisabled = weekOffset >= 0;
 
   return (
-    <Card style={styles.card}>
-      {/* 1. Metric Segmented Control */}
+    <Card
+      shadow="none"
+      padding={isSmallPhone ? 12 : PrimitiveTokens.space[4]}
+      radius={20}
+      style={styles.card}>
+      {/* Metric Segmented Control */}
       <View style={[styles.segTrack, { backgroundColor: theme.colors.surfaceAlt }]}>
         {(['score', 'water', 'study', 'wake'] as MetricType[]).map((m) => {
           const isActive = selectedMetric === m;
-          const labels: Record<MetricType, string> = {
-            score: 'Score',
-            water: 'Water',
-            study: 'Study',
-            wake: 'Wake-up',
-          };
-
+          const accentColor = metricConfigs[m].color;
           return (
             <Pressable
               key={m}
               onPress={() => onSelectMetric(m)}
+              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
+              accessibilityLabel={`${METRIC_LABELS[m]} metric`}
               style={[
                 styles.segBtn,
                 isActive && [
                   styles.segBtnActive,
-                  { backgroundColor: theme.colors.surface },
-                ],
-              ]}>
-              <Text
-                style={[
-                  styles.segBtnText,
                   {
-                    color: isActive ? theme.colors.text : theme.colors.textSecondary,
-                    fontWeight: isActive ? '800' : '600',
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.borderSubtle,
                   },
-                ]}>
-                {labels[m]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* 2. Range Segmented Control (Week vs Month) */}
-      <View
-        style={[
-          styles.segTrack,
-          styles.rangeTrack,
-          { backgroundColor: theme.colors.surfaceAlt },
-        ]}>
-        {(['week', 'month'] as RangeType[]).map((r) => {
-          const isActive = selectedRange === r;
-          const labels: Record<RangeType, string> = {
-            week: 'Week',
-            month: 'Month',
-          };
-
-          return (
-            <Pressable
-              key={r}
-              onPress={() => onSelectRange(r)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isActive }}
-              style={[
-                styles.segBtn,
-                isActive && [
-                  styles.segBtnActive,
-                  { backgroundColor: theme.colors.surface },
                 ],
               ]}>
-              <View style={styles.rangeBtnInner}>
+              <View style={styles.segBtnInner}>
+                {isActive && !isSmallPhone ? (
+                  <View style={[styles.segDot, { backgroundColor: accentColor }]} />
+                ) : null}
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
                   style={[
                     styles.segBtnText,
                     {
                       color: isActive ? theme.colors.text : theme.colors.textSecondary,
-                      fontWeight: isActive ? '800' : '600',
+                      fontFamily: isActive
+                        ? PrimitiveTokens.font.family.extrabold
+                        : PrimitiveTokens.font.family.semibold,
                     },
                   ]}>
-                  {labels[r]}
+                  {METRIC_LABELS[m]}
                 </Text>
               </View>
             </Pressable>
@@ -198,231 +198,290 @@ export function MetricChartCard({
         })}
       </View>
 
-      {/* 3. Range Content: Week Navigator / Month Header and Chart/Table */}
-      {selectedRange === 'week' ? (
-        <View style={styles.navigatorRow}>
-              <Pressable
-                onPress={() => onNavigateWeek(-1)}
-                disabled={weekOffset <= -2}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Previous week"
-                style={[
-                  styles.navArrowBtn,
-                  { backgroundColor: theme.colors.surfaceAlt },
-                  weekOffset <= -2 && { opacity: 0.35 },
-                ]}>
-                <Ionicons name="chevron-back" size={16} color={theme.colors.text} />
-              </Pressable>
+      {/* Week Navigator */}
+      <View style={styles.navigatorRow}>
+        <Pressable
+          onPress={() => onNavigateWeek(-1)}
+          disabled={prevDisabled}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Previous week"
+          accessibilityState={{ disabled: prevDisabled }}
+          style={({ pressed }) => [
+            styles.navArrowBtn,
+            { backgroundColor: theme.colors.surfaceAlt },
+            prevDisabled && { opacity: 0.35 },
+            pressed && !prevDisabled && { opacity: 0.78 },
+          ]}>
+          <Ionicons name="chevron-back" size={18} color={theme.colors.text} />
+        </Pressable>
 
-              <View style={styles.navLabelCol}>
-                <Text style={[styles.navDateRange, { color: theme.colors.text }]}>
-                  {weekLabel}
-                </Text>
-                <Text style={[styles.navSubLabel, { color: theme.colors.textMuted }]}>
-                  {weekOffset === 0 ? 'This week' : 'Earlier'}
-                </Text>
-              </View>
+        <View style={styles.navLabelCol}>
+          <Text style={[styles.navDateRange, { color: theme.colors.text }]}>{weekLabel}</Text>
+          <Text style={[styles.navSubLabel, { color: theme.colors.textMuted }]}>
+            {weekSubLabel}
+          </Text>
+        </View>
 
-              <Pressable
-                onPress={() => onNavigateWeek(1)}
-                disabled={weekOffset >= 0}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Next week"
-                style={[
-                  styles.navArrowBtn,
-                  { backgroundColor: theme.colors.surfaceAlt },
-                  weekOffset >= 0 && { opacity: 0.35 },
-                ]}>
-                <Ionicons name="chevron-forward" size={16} color={theme.colors.text} />
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.monthHeaderRow}>
-              <Text style={[styles.monthTitle, { color: theme.colors.text }]}>
-                {new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })}
-              </Text>
-              <Text style={[styles.monthSubtitle, { color: theme.colors.textMuted }]}>
-                {days.length} days
-              </Text>
-            </View>
-          )}
+        <Pressable
+          onPress={() => onNavigateWeek(1)}
+          disabled={nextDisabled}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Next week"
+          accessibilityState={{ disabled: nextDisabled }}
+          style={({ pressed }) => [
+            styles.navArrowBtn,
+            { backgroundColor: theme.colors.surfaceAlt },
+            nextDisabled && { opacity: 0.35 },
+            pressed && !nextDisabled && { opacity: 0.78 },
+          ]}>
+          <Ionicons name="chevron-forward" size={18} color={theme.colors.text} />
+        </Pressable>
+      </View>
 
-          {/* Table Toggle Row */}
-          <View style={styles.tableToggleRow}>
-            <Text style={[styles.metricHeading, { color: theme.colors.text }]}>
-              {currentConfig.title}
+      {/* Metric Heading + Table Pill Toggle */}
+      <View style={styles.tableToggleRow}>
+        <Text style={[styles.metricHeading, { color: theme.colors.text }]}>
+          {currentConfig.title}
+        </Text>
+        <Pressable
+          onPress={onToggleTableMode}
+          hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel={isTableMode ? 'Switch to bar chart' : 'View as table'}
+          style={({ pressed }) => [
+            styles.togglePill,
+            {
+              backgroundColor: theme.colors.surfaceAlt,
+              borderColor: theme.colors.borderSubtle,
+            },
+            pressed && { opacity: 0.72 },
+          ]}>
+          <Ionicons
+            name={isTableMode ? 'bar-chart-outline' : 'list-outline'}
+            size={12}
+            color={theme.colors.textSecondary}
+          />
+          <Text style={[styles.toggleBtnText, { color: theme.colors.textSecondary }]}>
+            {isTableMode ? 'View chart' : 'Table'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Chart or Table */}
+      {isTableMode ? (
+        <View style={styles.tableWrapper}>
+          <View
+            style={[
+              styles.tableHeaderRow,
+              { borderBottomColor: theme.colors.borderSubtle },
+            ]}>
+            <Text style={[styles.tableHeadCell, { color: theme.colors.textMuted }]}>DAY</Text>
+            <Text style={[styles.tableHeadCell, { color: theme.colors.textMuted }]}>
+              {METRIC_LABELS[selectedMetric].toUpperCase()}
             </Text>
-            <Pressable
-              onPress={onToggleTableMode}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={isTableMode ? 'View chart' : 'View as table'}>
-              <Text
-                style={[
-                  styles.toggleBtnText,
-                  {
-                    color: theme.isDark
-                      ? PrimitiveTokens.color.fern[300]
-                      : PrimitiveTokens.color.forest[600],
-                  },
-                ]}>
-                {isTableMode ? 'View chart' : 'View as table'}
-              </Text>
-            </Pressable>
+            <Text
+              style={[
+                styles.tableHeadCell,
+                styles.tableHeadScore,
+                { color: theme.colors.textMuted },
+              ]}>
+              SCORE
+            </Text>
           </View>
 
-          {/* Chart or Table */}
-          {isTableMode ? (
-            <View style={styles.tableWrapper}>
-              <View style={[styles.tableRow, styles.tableHeaderRow, { borderBottomColor: theme.colors.borderSubtle }]}>
-                <Text style={[styles.tableHeadCell, { color: theme.colors.textMuted }]}>DAY</Text>
-                <Text style={[styles.tableHeadCell, { color: theme.colors.textMuted }]}>
-                  {selectedMetric.toUpperCase()}
-                </Text>
-                <Text style={[styles.tableHeadCell, { color: theme.colors.textMuted }]}>SCORE</Text>
+          {days.map((d) => (
+            <Pressable
+              key={d.dateStr}
+              onPress={() => onSelectDay(d)}
+              accessibilityRole="button"
+              accessibilityLabel={`${d.dayName} ${d.dayNumber}: ${currentConfig.title} ${currentConfig.getA11yValue(d)}, total score ${d.score} out of 100`}
+              accessibilityHint="Opens day breakdown details"
+              style={({ pressed }) => [
+                styles.tableRow,
+                { borderBottomColor: theme.colors.borderSubtle },
+                pressed && { opacity: 0.72 },
+              ]}>
+              <Text
+                style={[
+                  styles.tableCell,
+                  {
+                    color: d.isToday
+                      ? theme.isDark
+                        ? theme.colors.success
+                        : PrimitiveTokens.color.fern[600]
+                      : theme.colors.text,
+                    fontFamily: d.isToday
+                      ? PrimitiveTokens.font.family.bold
+                      : PrimitiveTokens.font.family.medium,
+                  },
+                ]}>
+                {d.dayName} {d.dayNumber}
+              </Text>
+              <Text
+                style={[styles.tableCell, styles.tabular, { color: theme.colors.textSecondary }]}>
+                {currentConfig.getLabel(d)}
+              </Text>
+              <Text
+                style={[
+                  styles.tableCell,
+                  styles.tableScoreCell,
+                  styles.tabular,
+                  { color: theme.colors.text },
+                ]}>
+                {d.score > 0 ? d.score : '—'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <>
+          <View style={styles.chartArea} onLayout={handleChartAreaLayout}>
+            {/* Pixel-measured SVG dashed threshold aligned to pillTrack bounds */}
+            {trackLayout && chartWidth > 0 ? (
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.goalLineOverlay,
+                  { top: trackLayout.y + trackLayout.height * (1 - goalRatio) - 1 },
+                ]}>
+                <Svg width={chartWidth} height={2}>
+                  <Line
+                    x1="0"
+                    y1="1"
+                    x2={chartWidth}
+                    y2="1"
+                    stroke={goalStrokeColor}
+                    strokeWidth={1.5}
+                    strokeDasharray="4 4"
+                  />
+                </Svg>
               </View>
+            ) : null}
 
-              {days.map((d) => (
+            {days.map((d, idx) => {
+              const val = currentConfig.getValue(d);
+              const fillPercent = Math.max(
+                0,
+                Math.min(100, Math.round((val / currentConfig.max) * 100))
+              );
+
+              return (
                 <Pressable
                   key={d.dateStr}
                   onPress={() => onSelectDay(d)}
-                  style={[styles.tableRow, { borderBottomColor: theme.colors.borderSubtle }]}>
-                  <Text style={[styles.tableCell, { color: theme.colors.text }]}>
-                    {d.dayName} {d.dayNumber}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${d.dayName} ${d.dayNumber}: ${currentConfig.getA11yValue(d)}`}
+                  accessibilityHint="Opens day breakdown details"
+                  style={({ pressed }) => [styles.colBtn, pressed && { opacity: 0.75 }]}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                    style={[
+                      styles.colScoreLabel,
+                      styles.tabular,
+                      {
+                        color:
+                          val > 0
+                            ? d.isToday
+                              ? currentConfig.labelColor
+                              : theme.colors.textSecondary
+                            : 'transparent',
+                        fontFamily: d.isToday
+                          ? PrimitiveTokens.font.family.extrabold
+                          : PrimitiveTokens.font.family.semibold,
+                      },
+                    ]}>
+                    {val > 0 ? currentConfig.getLabel(d) : ''}
                   </Text>
-                  <Text style={[styles.tableCell, { color: theme.colors.textSecondary }]}>
-                    {currentConfig.getLabel(d)}
-                  </Text>
-                  <Text style={[styles.tableCell, { color: theme.colors.text, fontWeight: '800' }]}>
-                    {d.score}
-                  </Text>
+
+                  <View
+                    onLayout={idx === 0 ? handleTrackLayout : undefined}
+                    style={[
+                      styles.pillTrack,
+                      {
+                        width: isSmallPhone ? 12 : 14,
+                        borderRadius: isSmallPhone ? 6 : 7,
+                        backgroundColor: theme.colors.surfaceAlt,
+                        borderColor: d.isToday ? currentConfig.color : 'transparent',
+                        borderWidth: d.isToday && val === 0 ? 1 : 0,
+                      },
+                    ]}>
+                    <View
+                      style={[
+                        styles.pillFill,
+                        {
+                          height: `${fillPercent}%`,
+                          minHeight: val > 0 ? 6 : 0,
+                          backgroundColor: currentConfig.color,
+                          opacity: val >= currentConfig.goal ? 1 : 0.65,
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <View style={styles.colDayRow}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.colDayText,
+                        {
+                          color: d.isToday ? theme.colors.text : theme.colors.textSecondary,
+                          fontFamily: d.isToday
+                            ? PrimitiveTokens.font.family.extrabold
+                            : PrimitiveTokens.font.family.semibold,
+                        },
+                      ]}>
+                      {d.dayName}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.colDateNumber,
+                        styles.tabular,
+                        { color: theme.colors.textMuted },
+                      ]}>
+                      {d.dayNumber}
+                    </Text>
+                    {d.isToday ? <View style={styles.todayIndicatorDot} /> : null}
+                  </View>
                 </Pressable>
-              ))}
-            </View>
-          ) : (
-            <>
-              {/* Pill Chart Columns */}
-              <View
-                style={[
-                  styles.chartArea,
-                  selectedRange === 'month' && styles.chartAreaMonth,
-                ]}>
-                {/* Horizontal Dashed Goal Line aligned pixel-perfect to pill tracks */}
-                <View
-                  style={[
-                    styles.goalLine,
-                    {
-                      bottom: 28 + Math.round((currentConfig.goal / currentConfig.max) * 90),
-                      borderColor: theme.colors.borderSubtle,
-                    },
-                  ]}
-                />
+              );
+            })}
+          </View>
 
-                {days.map((d) => {
-                  const val = currentConfig.getValue(d);
-                  const fillPercent = Math.max(
-                    0,
-                    Math.min(100, Math.round((val / currentConfig.max) * 100))
-                  );
-                  const isMonth = selectedRange === 'month';
+          <View style={styles.legendRow}>
+            <Svg width={18} height={2}>
+              <Line
+                x1="0"
+                y1="1"
+                x2="18"
+                y2="1"
+                stroke={goalStrokeColor}
+                strokeWidth={1.5}
+                strokeDasharray="3 3"
+              />
+            </Svg>
+            <Text style={[styles.legendText, { color: theme.colors.textMuted }]}>
+              {currentConfig.goalLabel}
+            </Text>
+          </View>
 
-                  return (
-                    <Pressable
-                      key={d.dateStr}
-                      onPress={() => onSelectDay(d)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${d.dayName} ${d.dayNumber}: ${currentConfig.getLabel(d)}`}
-                      style={styles.colBtn}>
-                      {/* Label above Bar (hide in month view to avoid clutter) */}
-                      {!isMonth && (
-                        <Text
-                          style={[
-                            styles.colScoreLabel,
-                            {
-                              color: d.isToday
-                                ? theme.colors.success
-                                : val > 0
-                                  ? theme.colors.textSecondary
-                                  : 'transparent',
-                              fontWeight: d.isToday ? '800' : '600',
-                            },
-                          ]}>
-                          {currentConfig.getLabel(d)}
-                        </Text>
-                      )}
-
-                      {/* Pill Track and Fill */}
-                      <View
-                        style={[
-                          styles.pillTrack,
-                          isMonth && styles.pillTrackMonth,
-                          {
-                            backgroundColor: theme.colors.surfaceAlt,
-                            borderColor: d.isToday ? theme.colors.success : 'transparent',
-                            borderWidth: d.isToday && val === 0 ? 1 : 0,
-                          },
-                        ]}>
-                        <View
-                          style={[
-                            styles.pillFill,
-                            {
-                              height: `${fillPercent}%`,
-                              backgroundColor: currentConfig.color,
-                              opacity: val >= currentConfig.goal ? 1 : 0.6,
-                            },
-                          ]}
-                        />
-                      </View>
-
-                      {/* Weekday Label below Bar */}
-                      <View style={styles.colDayRow}>
-                        <Text
-                          style={[
-                            styles.colDayText,
-                            {
-                              color: d.isToday ? theme.colors.text : theme.colors.textSecondary,
-                              fontWeight: d.isToday ? '800' : '600',
-                            },
-                          ]}>
-                          {isMonth ? (d.dayNumber % 7 === 1 ? d.dayNumber : '') : d.dayName}
-                        </Text>
-                        {!isMonth && (
-                          <Text style={[styles.colDateNumber, { color: theme.colors.textMuted }]}>
-                            {d.dayNumber}
-                          </Text>
-                        )}
-                        {d.isToday && <View style={styles.todayIndicatorDot} />}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {/* Goal Legend */}
-              <View style={styles.legendRow}>
-                <View style={[styles.legendDash, { borderColor: theme.colors.borderSubtle }]} />
-                <Text style={[styles.legendText, { color: theme.colors.textMuted }]}>
-                  {currentConfig.goalLabel}
-                </Text>
-              </View>
-
-              {isEmpty && (
-                <Text style={[styles.emptyHint, { color: theme.colors.textMuted }]}>
-                  No data yet. Log your first day and your chart starts here.
-                </Text>
-              )}
-            </>
-          )}
+          {isEmpty ? (
+            <Text style={[styles.emptyHint, { color: theme.colors.textMuted }]}>
+              No data yet. Log your first day and your chart starts here.
+            </Text>
+          ) : null}
+        </>
+      )}
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    padding: PrimitiveTokens.space[3],
-    borderRadius: PrimitiveTokens.radius.xl,
+    borderWidth: 1,
   },
   segTrack: {
     flexDirection: 'row',
@@ -430,15 +489,15 @@ const styles = StyleSheet.create({
     padding: 3,
     gap: 3,
   },
-  rangeTrack: {
-    marginTop: PrimitiveTokens.space[2],
-  },
   segBtn: {
     flex: 1,
-    height: 34,
+    minHeight: 38,
     borderRadius: PrimitiveTokens.radius.md,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   segBtnActive: {
     elevation: 2,
@@ -447,27 +506,31 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 2,
   },
-  segBtnText: {
-    fontSize: 11,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-  },
-  rangeBtnInner: {
+  segBtnInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
   },
-  /* Week Navigator */
+  segDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  segBtnText: {
+    fontSize: 12,
+  },
   navigatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: PrimitiveTokens.space[3],
+    marginTop: PrimitiveTokens.space['2_5'],
     marginBottom: PrimitiveTokens.space[1],
   },
   navArrowBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -475,96 +538,90 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   navDateRange: {
-    fontSize: TypographyScale.bodyStrong.fontSize,
-    fontFamily: TypographyScale.bodyStrong.fontFamily,
-    fontWeight: '800',
+    fontSize: 15,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
   },
   navSubLabel: {
-    fontSize: TypographyScale.micro.fontSize,
-    fontFamily: TypographyScale.micro.fontFamily,
-    fontWeight: '600',
+    fontSize: 11,
+    fontFamily: PrimitiveTokens.font.family.medium,
     marginTop: 1,
   },
-  monthHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginTop: PrimitiveTokens.space[3],
-    marginBottom: PrimitiveTokens.space[1],
-    paddingHorizontal: PrimitiveTokens.space[1],
-  },
-  monthTitle: {
-    fontSize: TypographyScale.bodyStrong.fontSize,
-    fontFamily: TypographyScale.bodyStrong.fontFamily,
-    fontWeight: '800',
-  },
-  monthSubtitle: {
-    fontSize: TypographyScale.captionSm.fontSize,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-  },
-  /* Table Toggle */
   tableToggleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: PrimitiveTokens.space[2],
-    marginBottom: PrimitiveTokens.space[2],
+    marginTop: PrimitiveTokens.space['1_5'],
+    marginBottom: PrimitiveTokens.space['1_5'],
     paddingHorizontal: PrimitiveTokens.space[1],
   },
   metricHeading: {
-    fontSize: 13,
-    fontFamily: TypographyScale.bodyStrong.fontFamily,
-    fontWeight: '800',
+    fontSize: 14,
+    fontFamily: PrimitiveTokens.font.family.bold,
+  },
+  togglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: PrimitiveTokens.radius.full,
+    borderWidth: 1,
+    minHeight: 30,
   },
   toggleBtnText: {
-    fontSize: 11,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontFamily: PrimitiveTokens.font.family.bold,
   },
-  /* Table */
   tableWrapper: {
     marginTop: PrimitiveTokens.space[1],
   },
-  tableRow: {
+  tableHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: PrimitiveTokens.space[2],
     borderBottomWidth: 1,
   },
-  tableHeaderRow: {
-    paddingBottom: PrimitiveTokens.space[1],
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    paddingVertical: PrimitiveTokens.space[2],
+    borderBottomWidth: 1,
   },
   tableHeadCell: {
     flex: 1,
-    fontSize: TypographyScale.micro.fontSize,
-    fontFamily: TypographyScale.micro.fontFamily,
-    fontWeight: '700',
+    fontSize: 10.5,
+    fontFamily: PrimitiveTokens.font.family.bold,
     letterSpacing: 0.6,
+  },
+  tableHeadScore: {
+    textAlign: 'right',
+    flex: 0.7,
   },
   tableCell: {
     flex: 1,
-    fontSize: 12,
-    fontFamily: TypographyScale.body.fontFamily,
+    fontSize: 13.5,
+    fontFamily: PrimitiveTokens.font.family.medium,
   },
-  /* Chart */
+  tableScoreCell: {
+    flex: 0.7,
+    textAlign: 'right',
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+  },
   chartArea: {
     position: 'relative',
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    height: 140,
-    marginTop: PrimitiveTokens.space[1],
+    height: 144,
+    marginTop: 2,
     paddingHorizontal: 2,
   },
-  chartAreaMonth: {
-    gap: 2,
-  },
-  goalLine: {
+  goalLineOverlay: {
     position: 'absolute',
     left: 0,
     right: 0,
-    borderTopWidth: 1.5,
-    borderStyle: 'dashed',
     zIndex: 1,
   },
   colBtn: {
@@ -572,25 +629,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: '100%',
     justifyContent: 'flex-end',
-    gap: 4,
+    gap: 5,
     zIndex: 2,
+    paddingHorizontal: 1,
   },
   colScoreLabel: {
-    fontSize: 10,
-    fontFamily: TypographyScale.captionSm.fontFamily,
-    height: 14,
+    fontSize: 10.5,
+    height: 16,
+    lineHeight: 15,
     textAlign: 'center',
   },
   pillTrack: {
-    width: 14,
-    height: 90,
-    borderRadius: 7,
+    height: 86,
     overflow: 'hidden',
     justifyContent: 'flex-end',
-  },
-  pillTrackMonth: {
-    width: 7,
-    borderRadius: 3.5,
   },
   pillFill: {
     width: '100%',
@@ -598,45 +650,41 @@ const styles = StyleSheet.create({
   },
   colDayRow: {
     alignItems: 'center',
-    minHeight: 28,
+    minHeight: 32,
   },
   colDayText: {
-    fontSize: 10,
-    fontFamily: TypographyScale.captionSm.fontFamily,
+    fontSize: 11,
   },
   colDateNumber: {
-    fontSize: 9,
-    fontFamily: TypographyScale.micro.fontFamily,
-    fontWeight: '600',
+    fontSize: 10,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    marginTop: 1,
   },
   todayIndicatorDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#F59E0B',
+    backgroundColor: PrimitiveTokens.color.amber[500],
     marginTop: 2,
   },
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: PrimitiveTokens.space[2],
-    marginTop: PrimitiveTokens.space[2],
+    marginTop: PrimitiveTokens.space[3],
     paddingHorizontal: PrimitiveTokens.space[1],
   },
-  legendDash: {
-    width: 16,
-    borderTopWidth: 1.5,
-    borderStyle: 'dashed',
-  },
   legendText: {
-    fontSize: 10,
-    fontFamily: TypographyScale.micro.fontFamily,
-    fontWeight: '600',
+    fontSize: 11,
+    fontFamily: PrimitiveTokens.font.family.semibold,
   },
   emptyHint: {
-    fontSize: 12,
+    fontSize: 12.5,
+    fontFamily: PrimitiveTokens.font.family.medium,
     textAlign: 'center',
-    marginTop: PrimitiveTokens.space[2],
+    marginTop: PrimitiveTokens.space[3],
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
 });
-

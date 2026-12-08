@@ -15,6 +15,7 @@ import {
   AuthScreenLayout,
   Button,
   TextField,
+  useToast,
 } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -26,6 +27,7 @@ import {
 export default function SignUpScreen() {
   const router = useRouter();
   const { register } = useAuth();
+  const toast = useToast();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -44,11 +46,6 @@ export default function SignUpScreen() {
   }>({});
 
   const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{
-    visible: boolean;
-    type: 'success' | 'error' | 'info';
-    message: string;
-  } | null>(null);
 
   const validate = () => {
     const nextErrors: typeof errors = {};
@@ -91,7 +88,7 @@ export default function SignUpScreen() {
     }
 
     setLoading(true);
-    setToast(null);
+    toast.dismiss();
 
     try {
       const response = await register({
@@ -100,10 +97,8 @@ export default function SignUpScreen() {
         password,
       });
 
-      setToast({
-        visible: true,
-        type: 'success',
-        message: response.message || 'User registered successfully',
+      toast.success(response.message || 'Account created', {
+        replaceKey: 'auth-signup',
       });
 
       setTimeout(() => {
@@ -111,11 +106,7 @@ export default function SignUpScreen() {
       }, 500);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create account. Please try again.';
-      setToast({
-        visible: true,
-        type: 'error',
-        message: msg,
-      });
+      toast.error(msg, { replaceKey: 'auth-signup' });
       triggerHaptic('warning');
     } finally {
       setLoading(false);
@@ -127,16 +118,6 @@ export default function SignUpScreen() {
       title="Create an Account"
       subtitle="Begin your mindful daily rhythm and build lasting daily habits."
       fallbackRoute="/welcome"
-      toast={
-        toast
-          ? {
-              visible: toast.visible,
-              type: toast.type,
-              message: toast.message,
-              onDismiss: () => setToast(null),
-            }
-          : null
-      }
       footer={
         <View style={styles.footerContainer}>
           {/* Submit CTA */}

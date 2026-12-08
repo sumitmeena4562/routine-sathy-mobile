@@ -14,6 +14,7 @@ import {
   AuthScreenLayout,
   Button,
   TextField,
+  useToast,
 } from '@/components/ui';
 import { authService } from '@/services/auth';
 import {
@@ -24,6 +25,8 @@ import {
 export default function ResetPasswordOtpScreen() {
   const router = useRouter();
   const { email, devOtp } = useLocalSearchParams<{ email?: string; devOtp?: string }>();
+  const toast = useToast();
+  const shownDevOtpRef = useRef<string | null>(null);
 
   const [otp, setOtp] = useState(devOtp || '');
   const [password, setPassword] = useState('');
@@ -42,19 +45,12 @@ export default function ResetPasswordOtpScreen() {
   const [resending, setResending] = useState(false);
   const [countdown, setCountdown] = useState(45);
 
-  const [toast, setToast] = useState<{
-    visible: boolean;
-    type: 'success' | 'error' | 'info';
-    message: string;
-  } | null>(
-    devOtp
-      ? {
-          visible: true,
-          type: 'info',
-          message: `Dev Mode OTP: ${devOtp}`,
-        }
-      : null
-  );
+  useEffect(() => {
+    if (devOtp && shownDevOtpRef.current !== devOtp) {
+      shownDevOtpRef.current = devOtp;
+      toast.info(`Dev Mode OTP: ${devOtp}`, { replaceKey: 'auth-dev-otp' });
+    }
+  }, [devOtp, toast]);
 
   // Resend countdown timer
   useEffect(() => {
@@ -100,16 +96,14 @@ export default function ResetPasswordOtpScreen() {
     }
 
     if (!email) {
-      setToast({
-        visible: true,
-        type: 'error',
-        message: 'Email address missing. Please request a new code.',
+      toast.error('Email address missing. Please request a new code.', {
+        replaceKey: 'auth-reset-otp',
       });
       return;
     }
 
     setLoading(true);
-    setToast(null);
+    toast.dismiss();
 
     try {
       const response = await authService.resetPasswordWithOtp({
@@ -119,10 +113,8 @@ export default function ResetPasswordOtpScreen() {
       });
 
       triggerHaptic('success');
-      setToast({
-        visible: true,
-        type: 'success',
-        message: response.message || 'Password reset successfully! Please log in.',
+      toast.success(response.message || 'Password updated', {
+        replaceKey: 'auth-reset-otp',
       });
 
       setTimeout(() => {
@@ -131,11 +123,7 @@ export default function ResetPasswordOtpScreen() {
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : 'Failed to reset password. Please try again.';
-      setToast({
-        visible: true,
-        type: 'error',
-        message: msg,
-      });
+      toast.error(msg, { replaceKey: 'auth-reset-otp' });
       triggerHaptic('warning');
     } finally {
       setLoading(false);
@@ -147,7 +135,7 @@ export default function ResetPasswordOtpScreen() {
 
     triggerHaptic('light');
     setResending(true);
-    setToast(null);
+    toast.dismiss();
 
     try {
       const res = await authService.sendPasswordResetOtp(email.trim().toLowerCase());
@@ -155,20 +143,13 @@ export default function ResetPasswordOtpScreen() {
       if (res.otp) {
         setOtp(res.otp);
       }
-      setToast({
-        visible: true,
-        type: 'success',
-        message: res.otp
-          ? `Code resent! (Dev OTP: ${res.otp})`
-          : 'A fresh 6-digit code has been sent to your email.',
-      });
+      toast.success(
+        res.otp ? `Code sent · ${res.otp}` : 'Verification code sent',
+        { replaceKey: 'auth-resend-otp' }
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not resend code. Please try again.';
-      setToast({
-        visible: true,
-        type: 'error',
-        message: msg,
-      });
+      toast.error(msg, { replaceKey: 'auth-resend-otp' });
       triggerHaptic('warning');
     } finally {
       setResending(false);
@@ -180,16 +161,6 @@ export default function ResetPasswordOtpScreen() {
       title="Verify & Reset"
       subtitle={`Enter the 6-digit code sent to ${email || 'your email'}.`}
       fallbackRoute="/forgot-password"
-      toast={
-        toast
-          ? {
-              visible: toast.visible,
-              type: toast.type,
-              message: toast.message,
-              onDismiss: () => setToast(null),
-            }
-          : null
-      }
       footer={
         <View style={styles.footerContainer}>
           {/* Submit CTA */}

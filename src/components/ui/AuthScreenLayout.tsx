@@ -19,19 +19,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { triggerHaptic } from '@/utils/haptics';
 
 import { RoutineSathyEmblem } from './RoutineSathyEmblem';
-import { Toast, ToastType } from './Toast';
 import {
   PrimitiveTokens,
   SemanticDarkTokens,
   TypographyScale,
 } from '@/theme/tokens.generated';
-
-export interface AuthToastConfig {
-  visible: boolean;
-  type: ToastType;
-  message: string;
-  onDismiss: () => void;
-}
 
 export interface AuthScreenLayoutProps {
   title: string;
@@ -42,7 +34,6 @@ export interface AuthScreenLayoutProps {
   onBack?: () => void;
   fallbackRoute?: string;
   topRight?: React.ReactNode;
-  toast?: AuthToastConfig | null;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -60,7 +51,6 @@ export function AuthScreenLayout({
   onBack,
   fallbackRoute = '/welcome',
   topRight,
-  toast,
   contentStyle,
 }: AuthScreenLayoutProps) {
   const router = useRouter();
@@ -110,16 +100,6 @@ export function AuthScreenLayout({
           <Rect width="100%" height="100%" fill="url(#crownGlowGradientGlobal)" />
         </Svg>
       </View>
-
-      {/* Floating Toast Notification */}
-      {toast && (
-        <Toast
-          visible={toast.visible}
-          type={toast.type}
-          message={toast.message}
-          onDismiss={toast.onDismiss}
-        />
-      )}
 
       {/* Top Header Bar with Notch / Safe Area Clearance */}
       <View

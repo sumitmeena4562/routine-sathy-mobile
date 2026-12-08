@@ -40,6 +40,46 @@ export type FloatingTabBarProps = TabBarProps & {
 const CAPSULE_HEIGHT = 52;
 const CAPSULE_PAD_H = 4;
 
+export interface FloatingTabBarMetrics {
+  availableWidth: number;
+  isSmallPhone: boolean;
+  isLargePhone: boolean;
+  isTablet: boolean;
+  capsuleHeight: number;
+  capsulePad: number;
+  bottomOffset: number;
+  topEdgeFromBottom: number;
+}
+
+/**
+ * Single source of truth for floating tab bar geometry across screens and overlays.
+ */
+export function getFloatingTabBarMetrics(
+  windowWidth: number,
+  insets: { left: number; right: number; bottom: number }
+): FloatingTabBarMetrics {
+  const availableWidth = Math.max(260, windowWidth - insets.left - insets.right);
+  const isSmallPhone = availableWidth < 360;
+  const isLargePhone = availableWidth >= 430 && availableWidth < 768;
+  const isTablet = availableWidth >= 768;
+
+  const capsuleHeight = isSmallPhone ? 48 : isTablet ? 58 : isLargePhone ? 54 : CAPSULE_HEIGHT;
+  const capsulePad = isTablet || isLargePhone ? 5 : CAPSULE_PAD_H;
+  const bottomOffset =
+    Math.max(insets.bottom, 10) + (Platform.OS === 'ios' ? 6 : 10);
+
+  return {
+    availableWidth,
+    isSmallPhone,
+    isLargePhone,
+    isTablet,
+    capsuleHeight,
+    capsulePad,
+    bottomOffset,
+    topEdgeFromBottom: bottomOffset + capsuleHeight,
+  };
+}
+
 function getDefaultIconName(
   routeName: string,
   isFocused: boolean
@@ -174,13 +214,15 @@ export function FloatingTabBar({
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
 
-  const availableWidth = Math.max(260, windowWidth - insets.left - insets.right);
-  const isSmallPhone = availableWidth < 360;
-  const isLargePhone = availableWidth >= 430 && availableWidth < 768;
-  const isTablet = availableWidth >= 768;
-
-  const capsuleHeight = isSmallPhone ? 48 : isTablet ? 58 : isLargePhone ? 54 : CAPSULE_HEIGHT;
-  const capsulePad = isTablet || isLargePhone ? 5 : CAPSULE_PAD_H;
+  const {
+    availableWidth,
+    isSmallPhone,
+    isLargePhone,
+    isTablet,
+    capsuleHeight,
+    capsulePad,
+    bottomOffset,
+  } = getFloatingTabBarMetrics(windowWidth, insets);
   const iconSize = isSmallPhone ? 15 : isTablet ? 19 : isLargePhone ? 18 : 17;
   const labelFontSize = isSmallPhone
     ? 11
@@ -218,10 +260,6 @@ export function FloatingTabBar({
       });
     }
   }, [state.index, tabWidth, translateX]);
-
-  // Elevation distance above phone gesture / home indicator
-  const bottomOffset =
-    Math.max(insets.bottom, 10) + (Platform.OS === 'ios' ? 6 : 10);
 
   const activeIconColor = theme.isDark
     ? PrimitiveTokens.color.fern.accent

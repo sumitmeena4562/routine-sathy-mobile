@@ -27,7 +27,7 @@ import {
   AmbientAtmosphere,
   Button,
   Card,
-  Toast,
+  useToast,
 } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/hooks/use-theme';
@@ -63,6 +63,7 @@ export default function AddRoutineScreen() {
   const theme = useTheme();
   const { user } = useAuth();
   const activeUserId = user?._id;
+  const toast = useToast();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -96,11 +97,6 @@ export default function AddRoutineScreen() {
   // UI state
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(() => Boolean(activeUserId));
-  const [toast, setToast] = useState<{
-    visible: boolean;
-    type: 'success' | 'error' | 'info';
-    message: string;
-  } | null>(null);
 
   const [prevUserId, setPrevUserId] = useState<string | undefined>(activeUserId);
 
@@ -119,7 +115,6 @@ export default function AddRoutineScreen() {
     setAddingHabitLoading(false);
     setLoading(false);
     setInitialLoading(Boolean(activeUserId));
-    setToast(null);
   }
 
   // Ownership, generation, and double-submission guard refs
@@ -143,9 +138,10 @@ export default function AddRoutineScreen() {
       authGenerationRef.current += 1;
       activeSaveOpRef.current = null;
       activeHabitOpRef.current = null;
+      toast.dismiss();
     }
     activeUserIdRef.current = activeUserId;
-  }, [activeUserId]);
+  }, [activeUserId, toast]);
 
   const hasSameOwnerAndGeneration = useCallback(
     (ownerId: string, expectedGen: number): boolean => {
@@ -308,18 +304,20 @@ export default function AddRoutineScreen() {
 
     const trimmed = newHabitName.trim();
     if (!trimmed) {
-      setToast({ visible: true, type: 'error', message: 'Please enter a habit name.' });
+      toast.error('Enter a habit name', { replaceKey: 'add-habit-validation' });
       triggerHaptic('warning');
       return;
     }
     if (trimmed.length < 2) {
-      setToast({ visible: true, type: 'error', message: 'Habit name must be at least 2 characters.' });
+      toast.error('Habit name too short', {
+        replaceKey: 'add-habit-validation',
+      });
       triggerHaptic('warning');
       return;
     }
     const lower = trimmed.toLowerCase();
     if (habits.some((h) => h.name.trim().toLowerCase() === lower)) {
-      setToast({ visible: true, type: 'error', message: `"${trimmed}" already exists.` });
+      toast.error(`"${trimmed}" already added`, { replaceKey: 'add-habit-validation' });
       triggerHaptic('warning');
       return;
     }
@@ -366,12 +364,12 @@ export default function AddRoutineScreen() {
       }
 
       triggerHaptic('success');
-      setToast({ visible: true, type: 'success', message: `Habit "${trimmed}" added!` });
+      toast.success(`Added "${trimmed}"`, { replaceKey: 'add-habit-action' });
       setNewHabitName('');
       setIsAddingHabit(false);
     } catch {
       if (hasSameOwnerAndGeneration(ownerId, expectedGen)) {
-        setToast({ visible: true, type: 'error', message: 'Could not sync habit to server.' });
+        toast.error('Could not sync habit', { replaceKey: 'add-habit-action' });
         triggerHaptic('warning');
       }
     } finally {
@@ -434,10 +432,10 @@ export default function AddRoutineScreen() {
         }
 
         triggerHaptic('success');
-        setToast({ visible: true, type: 'success', message: `Habit "${habit.name}" removed.` });
+        toast.success(`Removed "${habit.name}"`, { replaceKey: 'remove-habit-action' });
       } catch {
         if (hasSameOwnerAndGeneration(promptOwnerId, promptGen)) {
-          setToast({ visible: true, type: 'error', message: 'Could not remove habit from server.' });
+          toast.error('Could not remove habit', { replaceKey: 'remove-habit-action' });
         }
       } finally {
         if (activeHabitOpRef.current === opId) {
@@ -487,7 +485,7 @@ export default function AddRoutineScreen() {
 
     triggerHaptic('light');
     setLoading(true);
-    setToast(null);
+    toast.dismiss();
 
     // 1. Sync updated habit preferences to profile
     const syncedHabits = capturedHabits.map((h) => ({
@@ -588,12 +586,10 @@ export default function AddRoutineScreen() {
           if (!hasSameOwnerAndGeneration(ownerId, expectedGen)) {
             return;
           }
-          setToast({
-            visible: true,
-            type: 'error',
-            message:
-              'Habits synced, but your session expired before saving today\'s routine. Please log in again.',
-          });
+          toast.error(
+            'Habits synced, but your session expired before saving today\'s routine. Please log in again.',
+            { replaceKey: 'save-routine-error' }
+          );
           triggerHaptic('warning');
           return;
         }
@@ -608,17 +604,14 @@ export default function AddRoutineScreen() {
           }
           if (queueResult.status === 'queued') {
             triggerHaptic('warning');
-            setToast({
-              visible: true,
-              type: 'info',
-              message: 'Habits synced! Today\'s routine was saved offline and will sync automatically.',
+            toast.info('Habits synced · routine saved offline', {
+              replaceKey: 'save-routine-offline',
             });
           } else {
-            setToast({
-              visible: true,
-              type: 'error',
-              message: `Habits saved, but routine was quarantined (${queueResult.reason || 'unverified'}).`,
-            });
+            toast.error(
+              `Habits saved, but routine was quarantined (${queueResult.reason || 'unverified'}).`,
+              { replaceKey: 'save-routine-error' }
+            );
             triggerHaptic('warning');
           }
         } catch (queueErr: unknown) {
@@ -631,10 +624,8 @@ export default function AddRoutineScreen() {
               : routineErr instanceof Error
                 ? routineErr.message
                 : 'Could not save routine offline.';
-          setToast({
-            visible: true,
-            type: 'error',
-            message: `Habits saved, but today's routine failed: ${msg}`,
+          toast.error(`Habits saved, but today's routine failed: ${msg}`, {
+            replaceKey: 'save-routine-error',
           });
           triggerHaptic('warning');
         }
@@ -668,7 +659,7 @@ export default function AddRoutineScreen() {
         habitsErr instanceof Error
           ? habitsErr.message
           : 'Could not save routine. Please try again.';
-      setToast({ visible: true, type: 'error', message: msg });
+      toast.error(msg, { replaceKey: 'save-routine-error' });
       triggerHaptic('warning');
     } finally {
       if (activeSaveOpRef.current === saveOpId) {
@@ -692,15 +683,6 @@ export default function AddRoutineScreen() {
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <AmbientAtmosphere />
-
-      {toast && (
-        <Toast
-          visible={toast.visible}
-          type={toast.type}
-          message={toast.message}
-          onDismiss={() => setToast(null)}
-        />
-      )}
 
       {/* Screen Top Bar */}
       <View

@@ -126,18 +126,44 @@ export const api = axios.create({
   },
 });
 
+const PUBLIC_AUTH_ENDPOINTS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/forgot-password-otp',
+  '/auth/reset-password-otp',
+];
+
+function isPublicAuthRequest(url?: string): boolean {
+  if (!url) return false;
+  const pathname = url.split(/[?#]/)[0].replace(/\/+$/, '');
+  return PUBLIC_AUTH_ENDPOINTS.some(
+    (endpoint) => pathname === endpoint || pathname.endsWith(endpoint)
+  );
+}
+
+function hasAuthorizationHeader(headers: InternalAxiosRequestConfig['headers']): boolean {
+  if (!headers) return false;
+  if (typeof (headers as any).get === 'function') {
+    return Boolean((headers as any).get('Authorization'));
+  }
+  return Boolean((headers as any).Authorization || (headers as any).authorization);
+}
+
 // Request Interceptor: Attach JWT Token automatically if present & log request
 api.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
     (config as any)._requestStartTime = Date.now();
 
-    try {
-      const session = await getAuthSession();
-      if (session?.token && config.headers && !config.headers.Authorization) {
-        config.headers.Authorization = `Bearer ${session.token}`;
+    if (!hasAuthorizationHeader(config.headers) && !isPublicAuthRequest(config.url)) {
+      try {
+        const session = await getAuthSession();
+        if (session?.token && config.headers) {
+          config.headers.Authorization = `Bearer ${session.token}`;
+        }
+      } catch {
+        // Continue without token
       }
-    } catch {
-      // Continue without token
     }
 
     if (isDev) {
@@ -301,7 +327,7 @@ api.interceptors.response.use(
         // Only clear session if the active session STILL belongs to the user that initiated the refresh!
         const currentSession = await getAuthSession();
         if (currentSession && currentSession.userId === initiatingSession.userId) {
-          await clearAuthSession();
+          await clearAuthSession().catch(() => {});
           authEvents.emitSessionExpired();
         }
 

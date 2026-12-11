@@ -33,44 +33,53 @@ export function StatsSkeleton() {
         accessibilityRole="progressbar"
         accessibilityLabel="Loading progress consistency"
         style={styles.container}>
-        {/* 1. Streak Hero Skeleton */}
+        {/* 1. Period Bar Skeleton */}
+        <SkeletonCard padding={6} borderRadius={999}>
+          <View style={styles.periodSkeletonRow}>
+            <Skeleton variant="circle" size={36} />
+            <Skeleton variant="text" width={160} height={14} />
+            <Skeleton variant="circle" size={36} />
+          </View>
+        </SkeletonCard>
+
+        {/* 2. Unified Streak + Score Rings Hero Skeleton */}
         <LinearGradient
           colors={heroGradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={[styles.heroCard, { borderColor: heroBorderColor, padding: cardPadding }]}>
-          <Skeleton variant="rounded" width={132} height={42} />
-          <Skeleton variant="text" width="76%" height={14} style={{ marginTop: 10 }} />
+          <View style={styles.heroTopRow}>
+            <Skeleton variant="rounded" width={148} height={36} />
+            <Skeleton variant="rounded" width={88} height={26} borderRadius={999} />
+          </View>
+          <Skeleton variant="text" width={120} height={13} style={{ marginTop: 8 }} />
+          <Skeleton variant="text" width={132} height={12} style={{ marginTop: 18 }} />
 
           <View style={styles.dotsRow}>
-            {Array.from({ length: 8 }).map((_, idx) => (
-              <Skeleton key={idx} variant="circle" size={isSmallPhone ? 24 : 28} />
-            ))}
-          </View>
-          <Skeleton variant="text" width={190} height={12} />
-
-          <View style={styles.chipsRow}>
-            {[0, 1, 2].map((idx) => (
-              <View key={idx} style={[styles.chipTile, { backgroundColor: chipBg }]}>
-                <Skeleton variant="text" width="70%" height={10} />
-                <Skeleton variant="text" width="48%" height={16} style={{ marginTop: 6 }} />
+            {Array.from({ length: 7 }).map((_, idx) => (
+              <View key={idx} style={styles.ringColSkeleton}>
+                <Skeleton variant="circle" size={isSmallPhone ? 35 : 41} />
+                <Skeleton variant="text" width={24} height={10} style={{ marginTop: 6 }} />
               </View>
             ))}
           </View>
+
+          <View style={[styles.calloutSkeleton, { backgroundColor: chipBg }]}>
+            <View style={styles.calloutTopSkeleton}>
+              <Skeleton variant="text" width={150} height={14} />
+              <Skeleton variant="text" width={48} height={13} />
+            </View>
+            <Skeleton variant="pill" width="100%" height={8} style={{ marginTop: 10 }} />
+          </View>
         </LinearGradient>
 
-        {/* 2. Trends Inline Toggle & Metric Chart Card Skeleton */}
-        <View style={styles.sectionHeaderRow}>
-          <Skeleton variant="text" width={68} height={12} />
-          <Skeleton variant="rounded" width={136} height={32} borderRadius={10} />
-        </View>
-
+        {/* 3. Breakdown Chart Card Skeleton */}
         <SkeletonCard padding={cardPadding} borderRadius={20}>
-          <Skeleton variant="rounded" width="100%" height={40} borderRadius={12} />
-          <View style={styles.navSkeletonRow}>
-            <Skeleton variant="circle" size={40} />
-            <Skeleton variant="text" width={120} height={16} />
-            <Skeleton variant="circle" size={40} />
+          <Skeleton variant="text" width={110} height={15} style={{ marginBottom: 12 }} />
+          <View style={styles.pillsSkeletonRow}>
+            {[0, 1, 2, 3].map((idx) => (
+              <Skeleton key={idx} variant="rounded" width="23%" height={34} borderRadius={999} />
+            ))}
           </View>
           <View style={styles.barsRow}>
             {[56, 82, 44, 90, 68, 72, 60].map((barH, idx) => (
@@ -100,41 +109,44 @@ const styles = StyleSheet.create({
   container: {
     gap: PrimitiveTokens.space[3],
   },
+  periodSkeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   heroCard: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   dotsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: PrimitiveTokens.space[4],
-    marginBottom: PrimitiveTokens.space[2],
+    marginTop: PrimitiveTokens.space['2_5'],
+    marginBottom: PrimitiveTokens.space[4],
   },
-  chipsRow: {
-    flexDirection: 'row',
-    gap: PrimitiveTokens.space[2],
-    marginTop: PrimitiveTokens.space[4],
-  },
-  chipTile: {
-    flex: 1,
-    borderRadius: PrimitiveTokens.radius.lg,
-    paddingVertical: PrimitiveTokens.space['2_5'],
-    paddingHorizontal: PrimitiveTokens.space[2],
+  ringColSkeleton: {
     alignItems: 'center',
   },
-  sectionHeaderRow: {
+  calloutSkeleton: {
+    borderRadius: 16,
+    padding: PrimitiveTokens.space['3_5'],
+  },
+  calloutTopSkeleton: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: PrimitiveTokens.space[1],
-    marginTop: PrimitiveTokens.space[1],
   },
-  navSkeletonRow: {
+  pillsSkeletonRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginVertical: PrimitiveTokens.space[4],
+    gap: 6,
+    marginBottom: PrimitiveTokens.space[3],
   },
   barsRow: {
     flexDirection: 'row',

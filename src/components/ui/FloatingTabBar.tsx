@@ -17,7 +17,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -63,10 +62,10 @@ export function getFloatingTabBarMetrics(
   const isLargePhone = availableWidth >= 430 && availableWidth < 768;
   const isTablet = availableWidth >= 768;
 
-  const capsuleHeight = isSmallPhone ? 48 : isTablet ? 58 : isLargePhone ? 54 : CAPSULE_HEIGHT;
-  const capsulePad = isTablet || isLargePhone ? 5 : CAPSULE_PAD_H;
+  const capsuleHeight = isSmallPhone ? 48 : isTablet ? 56 : isLargePhone ? 54 : CAPSULE_HEIGHT;
+  const capsulePad = isTablet ? 5 : CAPSULE_PAD_H;
   const bottomOffset =
-    Math.max(insets.bottom, 10) + (Platform.OS === 'ios' ? 6 : 10);
+    Math.max(insets.bottom, 10) + (Platform.OS === 'ios' ? 4 : 6);
 
   return {
     availableWidth,
@@ -227,21 +226,22 @@ export function FloatingTabBar({
   const labelFontSize = isSmallPhone
     ? 11
     : isTablet
-      ? 13
+      ? 12.5
       : isLargePhone
-        ? 12.5
-        : TypographyScale.caption.fontSize;
-  const itemGap = isSmallPhone ? 4 : isTablet ? 8 : 6;
+        ? 12
+        : 11.5;
+  const itemGap = isSmallPhone ? 4 : isTablet ? 7 : 5;
 
+  // Compact centered Apple-like floating capsule width
   const capsuleWidth =
     customCapsuleWidth ??
     (isTablet
-      ? Math.min(availableWidth - 64, 420)
+      ? Math.min(availableWidth - 120, 350)
       : isLargePhone
-        ? Math.min(availableWidth - 40, 388)
+        ? Math.min(availableWidth - 96, 326)
         : isSmallPhone
-          ? Math.max(260, availableWidth - 24)
-          : Math.min(availableWidth - 36, 356));
+          ? Math.max(252, availableWidth - 48)
+          : Math.min(availableWidth - 84, 308));
 
   // Total horizontal space available for tabs inside the capsule
   const innerWidth = Math.max(0, capsuleWidth - capsulePad * 2);
@@ -265,30 +265,16 @@ export function FloatingTabBar({
     ? PrimitiveTokens.color.fern.accent
     : PrimitiveTokens.color.forest[700];
 
-  const inactiveIconColor = theme.isDark
-    ? 'rgba(242, 248, 244, 0.78)'
-    : theme.colors.textSecondary;
+  const inactiveIconColor = theme.colors.textSecondary;
 
   const activeBg = theme.isDark
-    ? 'rgba(74, 222, 128, 0.18)'
+    ? 'rgba(91, 219, 139, 0.16)'
     : PrimitiveTokens.color.fern[50];
-
-  const activeBorder = theme.isDark
-    ? 'rgba(74, 222, 128, 0.45)'
-    : PrimitiveTokens.color.fern[300];
 
   const pillAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
     width: tabWidth,
   }));
-
-  const webBackdropStyle: ViewStyle =
-    Platform.OS === 'web'
-      ? ({
-          backdropFilter: 'blur(20px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-        } as any)
-      : {};
 
   return (
     <View
@@ -305,29 +291,18 @@ export function FloatingTabBar({
       <View
         style={[
           styles.capsule,
-          webBackdropStyle,
           {
             width: capsuleWidth,
             height: capsuleHeight,
             backgroundColor: theme.isDark
-              ? 'rgba(20, 49, 37, 0.97)'
-              : 'rgba(255, 255, 255, 0.98)',
-            borderColor: theme.isDark
-              ? 'rgba(91, 219, 139, 0.28)'
-              : 'rgba(19, 107, 71, 0.16)',
-            shadowOpacity: theme.isDark ? 0.48 : 0.14,
+              ? PrimitiveTokens.color.forest.cardAlt
+              : theme.colors.surface,
+            borderColor: theme.colors.border,
+            shadowColor: '#000000',
+            shadowOpacity: theme.isDark ? 0.36 : 0.10,
           },
         ]}>
-        {/* Native Blur Layer (iOS) */}
-        {Platform.OS === 'ios' && (
-          <BlurView
-            intensity={28}
-            tint={theme.isDark ? 'dark' : 'light'}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-
-        {/* Sliding Active Pill Background (Reanimated 120fps Glide) */}
+        {/* Sliding Active Pill Background */}
         <Animated.View
           pointerEvents="none"
           style={[
@@ -337,7 +312,6 @@ export function FloatingTabBar({
               top: capsulePad,
               bottom: capsulePad,
               backgroundColor: activeBg,
-              borderColor: activeBorder,
             },
             pillAnimatedStyle,
           ]}
@@ -425,15 +399,13 @@ const styles = StyleSheet.create({
     borderRadius: PrimitiveTokens.radius.full,
     borderWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 18,
-    elevation: 12,
+    shadowRadius: 14,
+    elevation: 10,
   },
   pillIndicator: {
     position: 'absolute',
     borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
     zIndex: 1,
   },
   tabsRow: {

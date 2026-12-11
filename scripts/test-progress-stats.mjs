@@ -145,6 +145,32 @@ function runProgressTests() {
   // Month sees Dec 2 (100), Dec 3 (90), Dec 16 (25), Dec 18 (65) -> (100+90+25+65)/4 = 70
   assert.strictEqual(monthData.avgScore, 70, 'Month avg must average actual month scores');
   assert.strictEqual(monthData.bestDay?.dateStr, '2026-12-02');
+  assert.strictEqual(monthData.loggedDaysCount, 4);
+  assert.strictEqual(monthData.streakDaysCount, 3);
+  assert.strictEqual(monthData.perfectDaysCount, 1);
+  assert.strictEqual(monthData.elapsedDaysCount, 18);
+
+  // Previous month offset (-1) resolves November 2026 and handles Jan -> Dec year rollover
+  const prevMonthData = buildMonthData({
+    today,
+    monthOffset: -1,
+    routinesByDate,
+    statsScoresMap,
+    goals: sampleGoals,
+  });
+  assert.strictEqual(prevMonthData.monthName, 'November');
+  assert.strictEqual(prevMonthData.year, 2026);
+  assert.strictEqual(prevMonthData.totalDaysInMonth, 30);
+  const janFirst = new Date(2027, 0, 5);
+  const decRollover = buildMonthData({
+    today: janFirst,
+    monthOffset: -1,
+    routinesByDate,
+    statsScoresMap,
+    goals: sampleGoals,
+  });
+  assert.strictEqual(decRollover.monthName, 'December');
+  assert.strictEqual(decRollover.year, 2026);
 
   // Empty earlier week (weekOffset = -1: Dec 6..12) returns null avg (not overall avg fallback)
   const emptyWeek = buildChartWeekData({

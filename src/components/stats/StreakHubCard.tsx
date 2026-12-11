@@ -1,60 +1,146 @@
 import React from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ScaledText as Text } from '@/components/ui/Text';
 import { useTheme } from '@/hooks/use-theme';
-import { PrimitiveTokens } from '@/theme/tokens.generated';
-import { DayStreakItem } from '@/types/routine';
-import { WEEKDAY_NAMES_SHORT } from '@/utils/dateTime';
-import type { RangeType } from './progressUtils';
+import { PrimitiveTokens, SemanticLightTokens } from '@/theme/tokens.generated';
+import type { DayStreakItem } from '@/types/routine';
+import type { ChartDayItem } from './progressUtils';
 
 export type StreakDayItem = DayStreakItem;
+
+export interface StreakBannerPillProps {
+  currentStreak: number;
+  maxStreak: number;
+  avgScore: number | null;
+  isEmpty?: boolean;
+}
+
+/**
+ * Compact, standalone Streak capsule bar:
+ * Left: flame + "{N}-day streak" | Right: "{avg} avg · best {M}".
+ */
+export function StreakBannerPill({
+  currentStreak,
+  maxStreak,
+  avgScore,
+  isEmpty = false,
+}: StreakBannerPillProps) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const effectiveWidth = Math.max(260, width - insets.left - insets.right);
+  const isSmallPhone = effectiveWidth < 360;
+  const isTablet = effectiveWidth >= 768;
+
+  const displayedStreak = isEmpty ? 0 : currentStreak;
+  const bestStreakCount = isEmpty ? 0 : maxStreak;
+  const hasFlameGlow = displayedStreak > 0 || !isEmpty;
+
+  const amberColor = theme.isDark
+    ? PrimitiveTokens.color.amber[400]
+    : PrimitiveTokens.color.amber[600];
+
+  const rightSummary =
+    avgScore !== null && !isEmpty
+      ? `${avgScore} avg · best ${bestStreakCount}`
+      : `best ${bestStreakCount}`;
+
+  return (
+    <View
+      accessible={true}
+      accessibilityRole="text"
+      accessibilityLabel={`${displayedStreak}-day streak, ${rightSummary}`}
+      style={[
+        styles.streakPillCard,
+        {
+          backgroundColor: theme.isDark
+            ? PrimitiveTokens.color.forest.card
+            : theme.colors.surface,
+          borderColor: theme.colors.border,
+          paddingHorizontal: isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4],
+          paddingVertical: isTablet ? 14 : isSmallPhone ? 11 : 13,
+        },
+      ]}>
+      <View style={styles.streakPillLeft}>
+        <Ionicons
+          name="flame"
+          size={isSmallPhone ? 18 : 20}
+          color={hasFlameGlow ? amberColor : theme.colors.textMuted}
+        />
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+          maxFontSizeMultiplier={1.15}
+          style={[
+            styles.streakPillTitle,
+            {
+              color: theme.colors.text,
+              fontSize: isTablet ? 17 : isSmallPhone ? 15 : 16,
+              lineHeight: isTablet ? 22 : isSmallPhone ? 19 : 21,
+            },
+          ]}>
+          {displayedStreak}-day streak
+        </Text>
+      </View>
+
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        maxFontSizeMultiplier={1.15}
+        style={[
+          styles.streakPillMeta,
+          styles.tabular,
+          {
+            color: theme.colors.textSecondary,
+            fontSize: isSmallPhone ? 12 : 13.5,
+            lineHeight: isSmallPhone ? 17 : 18,
+          },
+        ]}>
+        {rightSummary}
+      </Text>
+    </View>
+  );
+}
 
 export interface StreakHubCardProps {
   currentStreak: number;
   maxStreak: number;
-  avgScore: number | null;
-  totalDays: number;
-  weekDays: StreakDayItem[];
-  range?: RangeType;
+  todayScore: number;
+  weekDays: ChartDayItem[];
+  weekOffset: number;
+  onSelectDay: (day: ChartDayItem) => void;
   isEmpty?: boolean;
 }
 
 export function StreakHubCard({
   currentStreak,
   maxStreak,
-  avgScore,
-  totalDays,
+  todayScore,
   weekDays,
-  range = 'week',
+  weekOffset,
+  onSelectDay,
   isEmpty = false,
 }: StreakHubCardProps) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const isSmallPhone = width < 360;
-  const isTablet = width >= 768;
+  const effectiveWidth = Math.max(260, width - insets.left - insets.right);
+  const isVeryNarrow = effectiveWidth < 340;
+  const isSmallPhone = effectiveWidth < 360;
+  const isTablet = effectiveWidth >= 768;
 
-  const dotSize = isSmallPhone ? 24 : 28;
-  const sunSize = isSmallPhone ? 26 : 30;
-  const streakGoalDiff = maxStreak > currentStreak ? maxStreak - currentStreak : 0;
-
-  const streakSubtext = isEmpty
-    ? 'Log your first day to start your sunrise path.'
-    : currentStreak === 0
-      ? 'Hit 60+ points today to start your sunrise streak.'
-      : streakGoalDiff > 0
-        ? `${streakGoalDiff} more ${streakGoalDiff === 1 ? 'day' : 'days'} to match your best (${maxStreak}).`
-        : 'Matching your personal best! Keep the rhythm going.';
-
-  const completedPathCount = isEmpty
-    ? 0
-    : weekDays.filter((item) => item.score >= 60).length;
-  const todayPathItem = weekDays[weekDays.length - 1];
-  const pathA11yLabel = isEmpty
-    ? '7-day sunrise streak path: no days logged yet.'
-    : `7-day sunrise streak path: ${completedPathCount} of 7 days reached 60 points. Today is at ${todayPathItem?.score ?? 0} points.`;
+  const isCurrentWeek = weekOffset === 0;
+  const ringSize = isTablet ? 46 : isVeryNarrow ? 31 : isSmallPhone ? 34 : 40;
+  const strokeWidth = 3;
+  const radius = (ringSize - strokeWidth - 1) / 2;
+  const circumference = 2 * Math.PI * radius;
 
   const gradientColors: [string, string] = theme.isDark
     ? [PrimitiveTokens.color.forest.heroStart, PrimitiveTokens.color.forest.card]
@@ -64,48 +150,44 @@ export function StreakHubCard({
     ? PrimitiveTokens.color.forest.heroBorder
     : theme.colors.border;
 
-  const chipBg = theme.isDark ? 'rgba(255, 255, 255, 0.06)' : theme.colors.surfaceAlt;
-  const avgTitle = range === 'month' ? 'Month avg' : 'Week avg';
-  const avgDisplay = !isEmpty && avgScore !== null ? `${avgScore}` : '—';
-  const avgA11y =
-    !isEmpty && avgScore !== null
-      ? `${range === 'month' ? 'Month' : 'Week'} average: ${avgScore} out of 100`
-      : `${range === 'month' ? 'Month' : 'Week'} average: no data`;
+  const amberColor = theme.isDark
+    ? PrimitiveTokens.color.amber[400]
+    : PrimitiveTokens.color.amber[600];
+  const amberTextColor = theme.isDark
+    ? PrimitiveTokens.color.amber[400]
+    : PrimitiveTokens.color.amber[700];
+  const emeraldColor = theme.isDark
+    ? theme.colors.success
+    : PrimitiveTokens.color.fern[600];
 
-  const isPersonalBest = !isEmpty && currentStreak > 0 && currentStreak >= maxStreak;
-  const streakBadge = isPersonalBest
+  const isAtRisk = isCurrentWeek && !isEmpty && currentStreak > 0 && todayScore < 60;
+  const isStreakSafe = isCurrentWeek && !isEmpty && todayScore >= 60;
+  const isPersonalBest =
+    isStreakSafe && currentStreak > 0 && maxStreak > 0 && currentStreak >= maxStreak;
+
+  const statusBadge = isAtRisk
     ? {
-        label: 'Personal best',
-        icon: 'trophy' as const,
-        bg: theme.isDark ? 'rgba(251, 191, 36, 0.16)' : PrimitiveTokens.color.amber[100],
-        border: theme.isDark ? 'rgba(251, 191, 36, 0.32)' : PrimitiveTokens.color.amber[400],
-        color: theme.isDark ? PrimitiveTokens.color.amber[400] : PrimitiveTokens.color.amber[700],
+        label: 'At risk today',
+        color: amberTextColor,
+        bg: theme.isDark ? 'rgba(251, 191, 36, 0.14)' : SemanticLightTokens.color.bg.tileAmber,
       }
-    : !isEmpty && currentStreak > 0
+    : isPersonalBest
       ? {
-          label: 'Active streak',
-          icon: 'flame' as const,
-          bg: theme.isDark ? 'rgba(91, 219, 139, 0.14)' : PrimitiveTokens.color.fern[100],
-          border: theme.isDark ? 'rgba(91, 219, 139, 0.28)' : PrimitiveTokens.color.fern[200],
-          color: theme.isDark ? theme.colors.success : PrimitiveTokens.color.forest[600],
+          label: 'Personal best',
+          color: amberTextColor,
+          bg: theme.isDark ? 'rgba(251, 191, 36, 0.14)' : SemanticLightTokens.color.bg.tileAmber,
         }
-      : {
-          label: 'Goal 60+ pts',
-          icon: 'sunny-outline' as const,
-          bg: chipBg,
-          border: theme.colors.borderSubtle,
-          color: theme.colors.textSecondary,
-        };
-
-  const getWeekdayInitial = (item: StreakDayItem): string => {
-    if (item.date) {
-      const [y, m, d] = item.date.split('-').map(Number);
-      if (y && m && d) {
-        return WEEKDAY_NAMES_SHORT[new Date(y, m - 1, d).getDay()].charAt(0);
-      }
-    }
-    return item.day.charAt(0).toUpperCase();
-  };
+      : isStreakSafe
+        ? {
+            label: 'Streak safe',
+            color: emeraldColor,
+            bg: theme.isDark ? 'rgba(91, 219, 139, 0.14)' : SemanticLightTokens.color.bg.tileMint,
+          }
+        : {
+            label: 'Goal 60+ pts',
+            color: theme.colors.textSecondary,
+            bg: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : theme.colors.surfaceAlt,
+          };
 
   return (
     <LinearGradient
@@ -119,349 +201,274 @@ export function StreakHubCard({
           padding: isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4],
         },
       ]}>
-      {/* Hero Streak Header */}
-      <View style={styles.streakHeader}>
-        <View style={styles.streakTopRow}>
-          <View style={styles.streakNumberRow}>
-            <Text
-              style={[
-                styles.bigNumber,
-                styles.tabular,
-                {
-                  color: theme.colors.text,
-                  fontSize: isTablet ? 42 : isSmallPhone ? 34 : 38,
-                  lineHeight: isTablet ? 46 : isSmallPhone ? 38 : 42,
-                },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit>
-              {isEmpty ? 0 : currentStreak}
-            </Text>
-            <Text style={[styles.unitText, { color: theme.colors.textSecondary }]}>
-              {currentStreak === 1 ? 'DAY STREAK' : 'DAYS STREAK'}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.streakStatusPill,
-              { backgroundColor: streakBadge.bg, borderColor: streakBadge.border },
-            ]}>
-            <Ionicons name={streakBadge.icon} size={12} color={streakBadge.color} />
-            <Text style={[styles.streakStatusText, { color: streakBadge.color }]}>
-              {streakBadge.label}
-            </Text>
-          </View>
+      {/* Daily Score Header */}
+      <View style={styles.ringsHeaderRow}>
+        <View style={styles.ringsHeaderLeft}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            style={[styles.ringsTitle, { color: theme.colors.text }]}>
+            Daily score
+          </Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            style={[styles.ringsCaption, { color: theme.colors.textSecondary }]}>
+            Tap a day
+          </Text>
         </View>
-        <Text style={[styles.subtext, { color: theme.colors.textSecondary }]}>
-          {streakSubtext}
-        </Text>
+
+        <View style={[styles.statusPill, { backgroundColor: statusBadge.bg }]}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.statusPillText, { color: statusBadge.color }]}>
+            {statusBadge.label}
+          </Text>
+        </View>
       </View>
 
-      {/* 7-Day Sunrise Streak Path */}
-      <View
-        style={styles.pathSection}
-        accessible={true}
-        accessibilityRole="text"
-        accessibilityLabel={pathA11yLabel}>
-        <View style={styles.pathRow}>
-          {weekDays.map((item, index) => {
-            const isDone = !isEmpty && item.score >= 60;
-            const isNextDone = !isEmpty && (weekDays[index + 1]?.score ?? 0) >= 60;
-            const dayInitial = getWeekdayInitial(item);
+      {/* 7-Day Score Rings */}
+      <View style={styles.ringsRow}>
+        {weekDays.map((day) => {
+          const hasScore = day.score > 0;
+          const isGoalMet = day.score >= 60;
+          const fillRatio = Math.max(0, Math.min(1, day.score / 100));
+          const strokeDashoffset = circumference * (1 - fillRatio);
+          const ringColor = isGoalMet ? theme.colors.success : amberColor;
+          const trackColor = theme.isDark
+            ? 'rgba(207, 227, 214, 0.18)'
+            : PrimitiveTokens.color.neutral[300];
+          const emptyDashColor = day.isToday
+            ? amberColor
+            : theme.isDark
+              ? 'rgba(207, 227, 214, 0.28)'
+              : PrimitiveTokens.color.neutral[400];
+          const todayInnerFill = day.isToday
+            ? isGoalMet
+              ? theme.isDark
+                ? 'rgba(91, 219, 139, 0.12)'
+                : 'rgba(22, 163, 74, 0.08)'
+              : theme.isDark
+                ? 'rgba(251, 191, 36, 0.12)'
+                : 'rgba(217, 119, 6, 0.08)'
+            : 'none';
+          const todayAccentColor = isGoalMet ? emeraldColor : amberTextColor;
 
-            return (
-              <React.Fragment key={item.date ?? `${item.day}-${index}`}>
-                <View style={styles.dotCol}>
-                  <View
-                    style={[
-                      styles.dot,
-                      {
-                        width: dotSize,
-                        height: dotSize,
-                        borderRadius: dotSize / 2,
-                        backgroundColor: isDone ? theme.colors.success : theme.colors.surface,
-                        borderColor: item.isToday
-                          ? theme.isDark
-                            ? PrimitiveTokens.color.amber[400]
-                            : PrimitiveTokens.color.amber[500]
-                          : isDone
-                            ? theme.colors.success
-                            : theme.colors.borderSubtle,
-                        borderWidth: item.isToday ? 2.5 : 1.5,
-                      },
-                      item.isToday && styles.todayGlow,
-                    ]}>
-                    {isDone && (
-                      <Ionicons
-                        name="checkmark"
-                        size={isSmallPhone ? 13 : 14}
-                        color={
-                          theme.isDark
-                            ? PrimitiveTokens.color.forest[950]
-                            : PrimitiveTokens.color.neutral[0]
-                        }
+          return (
+            <Pressable
+              key={day.dateStr}
+              onPress={() => onSelectDay(day)}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={`${day.dayName} ${day.dayNumber}: ${
+                hasScore ? `score ${day.score} out of 100` : 'no entry logged'
+              }`}
+              accessibilityHint="Opens day breakdown details"
+              style={({ pressed }) => [styles.ringCol, pressed && { opacity: 0.75 }]}>
+              <View
+                style={[
+                  styles.ringWrap,
+                  {
+                    width: ringSize,
+                    height: ringSize,
+                  },
+                ]}>
+                <Svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`}>
+                  {hasScore ? (
+                    <>
+                      <Circle
+                        cx={ringSize / 2}
+                        cy={ringSize / 2}
+                        r={radius}
+                        fill={todayInnerFill}
+                        stroke={trackColor}
+                        strokeWidth={strokeWidth}
                       />
-                    )}
-                  </View>
+                      <Circle
+                        cx={ringSize / 2}
+                        cy={ringSize / 2}
+                        r={radius}
+                        fill="none"
+                        stroke={ringColor}
+                        strokeWidth={strokeWidth}
+                        strokeLinecap="round"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={strokeDashoffset}
+                        rotation="-90"
+                        origin={`${ringSize / 2}, ${ringSize / 2}`}
+                      />
+                    </>
+                  ) : (
+                    <Circle
+                      cx={ringSize / 2}
+                      cy={ringSize / 2}
+                      r={radius}
+                      fill={todayInnerFill}
+                      stroke={emptyDashColor}
+                      strokeWidth={1.5}
+                      strokeDasharray="3 3"
+                    />
+                  )}
+                </Svg>
+
+                {hasScore ? (
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    maxFontSizeMultiplier={1.1}
                     style={[
-                      styles.dotDayLabel,
+                      styles.ringScoreText,
+                      styles.tabular,
                       {
-                        color: item.isToday
-                          ? theme.isDark
-                            ? PrimitiveTokens.color.amber[400]
-                            : PrimitiveTokens.color.amber[700]
-                          : theme.colors.textMuted,
-                        fontFamily: item.isToday
-                          ? PrimitiveTokens.font.family.extrabold
-                          : PrimitiveTokens.font.family.semibold,
+                        color: theme.colors.text,
+                        fontSize: isVeryNarrow ? 9.5 : isSmallPhone ? 10.5 : 12,
                       },
                     ]}>
-                    {dayInitial}
+                    {day.score}
                   </Text>
-                </View>
+                ) : null}
+              </View>
 
+              <View style={styles.dayLabelWrap}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.15}
+                  style={[
+                    styles.ringDayLabel,
+                    {
+                      fontSize: isVeryNarrow ? 10 : isSmallPhone ? 10.5 : 11.5,
+                      color: day.isToday
+                        ? todayAccentColor
+                        : theme.colors.textSecondary,
+                      fontFamily: day.isToday
+                        ? PrimitiveTokens.font.family.extrabold
+                        : PrimitiveTokens.font.family.medium,
+                    },
+                  ]}>
+                  {day.dayName}
+                </Text>
                 <View
                   style={[
-                    styles.connectorLine,
+                    styles.todayDot,
                     {
-                      backgroundColor:
-                        (index < weekDays.length - 1 ? isDone && isNextDone : isDone)
-                          ? theme.colors.success
-                          : theme.colors.borderSubtle,
+                      backgroundColor: day.isToday
+                        ? todayAccentColor
+                        : 'transparent',
                     },
                   ]}
                 />
-              </React.Fragment>
-            );
-          })}
-
-          <View style={styles.dotCol}>
-            <View
-              style={[
-                styles.sunIconCircle,
-                {
-                  width: sunSize,
-                  height: sunSize,
-                  borderRadius: sunSize / 2,
-                  backgroundColor: theme.isDark
-                    ? PrimitiveTokens.color.amber[400]
-                    : PrimitiveTokens.color.amber[500],
-                },
-              ]}>
-              <Ionicons
-                name="sunny"
-                size={isSmallPhone ? 14 : 16}
-                color={PrimitiveTokens.color.forest[950]}
-              />
-            </View>
-            <Text style={[styles.dotDayLabel, { color: 'transparent' }]}> </Text>
-          </View>
-        </View>
-      </View>
-
-      <Text style={[styles.ruleCaption, { color: theme.colors.textMuted }]}>
-        A streak day = daily score 60 or more
-      </Text>
-
-      {/* Three Summary Metric Chips (Matches Today Hero Breakdown Row) */}
-      <View style={[styles.statsStrip, { gap: isSmallPhone ? 6 : 8 }]}>
-        <View
-          style={[styles.statTile, { backgroundColor: chipBg }]}
-          accessible={true}
-          accessibilityLabel={`Best streak: ${isEmpty ? 0 : maxStreak} days`}>
-          <View style={styles.statLabelRow}>
-            <Ionicons
-              name="trophy"
-              size={11}
-              color={theme.isDark ? PrimitiveTokens.color.amber[400] : PrimitiveTokens.color.amber[700]}
-            />
-            <Text style={[styles.statHeader, { color: theme.colors.textSecondary }]} numberOfLines={1}>
-              Best
-            </Text>
-          </View>
-          <Text style={[styles.statValue, styles.tabular, { color: theme.colors.text }]}>
-            {isEmpty ? '—' : `${maxStreak}d`}
-          </Text>
-        </View>
-
-        <View
-          style={[styles.statTile, { backgroundColor: chipBg }]}
-          accessible={true}
-          accessibilityLabel={avgA11y}>
-          <View style={styles.statLabelRow}>
-            <Ionicons
-              name="stats-chart"
-              size={11}
-              color={theme.isDark ? theme.colors.success : PrimitiveTokens.color.fern[600]}
-            />
-            <Text style={[styles.statHeader, { color: theme.colors.textSecondary }]} numberOfLines={1}>
-              {avgTitle}
-            </Text>
-          </View>
-          <Text style={[styles.statValue, styles.tabular, { color: theme.colors.text }]}>
-            {avgDisplay}
-            {avgDisplay !== '—' ? (
-              <Text style={[styles.statUnit, { color: theme.colors.textMuted }]}> /100</Text>
-            ) : null}
-          </Text>
-        </View>
-
-        <View
-          style={[styles.statTile, { backgroundColor: chipBg }]}
-          accessible={true}
-          accessibilityLabel={`Days logged: ${isEmpty ? 0 : totalDays} days`}>
-          <View style={styles.statLabelRow}>
-            <Ionicons
-              name="calendar"
-              size={11}
-              color={theme.isDark ? PrimitiveTokens.color.sky[400] : PrimitiveTokens.color.sky[700]}
-            />
-            <Text style={[styles.statHeader, { color: theme.colors.textSecondary }]} numberOfLines={1}>
-              Logged
-            </Text>
-          </View>
-          <Text style={[styles.statValue, styles.tabular, { color: theme.colors.text }]}>
-            {isEmpty ? 0 : totalDays}d
-          </Text>
-        </View>
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
     </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
+  streakPillCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: PrimitiveTokens.space[3],
+    borderRadius: PrimitiveTokens.radius.full,
+    borderWidth: 1,
+  },
+  streakPillLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: PrimitiveTokens.space['2_5'],
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  streakPillTitle: {
+    flexShrink: 1,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+    letterSpacing: -0.2,
+    includeFontPadding: false,
+  },
+  streakPillMeta: {
+    fontFamily: PrimitiveTokens.font.family.medium,
+    flexShrink: 1,
+    textAlign: 'right',
+    includeFontPadding: false,
+  },
   card: {
     borderRadius: 20,
     borderWidth: 1,
   },
-  streakHeader: {
-    marginBottom: PrimitiveTokens.space['2_5'],
-  },
-  streakTopRow: {
+  ringsHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: PrimitiveTokens.space[2],
+    marginBottom: PrimitiveTokens.space['3_5'],
   },
-  streakNumberRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: PrimitiveTokens.space[2],
-  },
-  streakStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
-  },
-  streakStatusText: {
-    fontSize: 11,
-    fontFamily: PrimitiveTokens.font.family.bold,
-    letterSpacing: 0.2,
-  },
-  bigNumber: {
-    fontFamily: PrimitiveTokens.font.family.extrabold,
-    letterSpacing: -1.2,
-  },
-  unitText: {
-    fontSize: 11.5,
-    fontFamily: PrimitiveTokens.font.family.extrabold,
-    letterSpacing: 0.9,
-  },
-  subtext: {
-    fontSize: 13,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    lineHeight: 18,
-    marginTop: 4,
-  },
-  pathSection: {
-    marginTop: PrimitiveTokens.space[1],
-    marginBottom: 4,
-  },
-  pathRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 2,
-  },
-  dotCol: {
-    alignItems: 'center',
-    zIndex: 2,
-  },
-  dot: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dotDayLabel: {
-    fontSize: 10,
-    lineHeight: 13,
-    marginTop: 4,
-  },
-  todayGlow: {
-    elevation: 3,
-    shadowColor: PrimitiveTokens.color.amber[500],
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.35,
-    shadowRadius: 5,
-  },
-  connectorLine: {
-    flex: 1,
-    height: 3,
-    marginHorizontal: -1,
-    marginBottom: 17,
-    zIndex: 1,
-  },
-  sunIconCircle: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -1,
-    elevation: 4,
-    shadowColor: PrimitiveTokens.color.amber[500],
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-  },
-  ruleCaption: {
-    fontSize: 11,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    marginTop: 2,
-  },
-  statsStrip: {
-    flexDirection: 'row',
-    marginTop: PrimitiveTokens.space[3],
-  },
-  statTile: {
+  ringsHeaderLeft: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
+  },
+  ringsTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontFamily: PrimitiveTokens.font.family.bold,
+  },
+  ringsCaption: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    marginTop: 1,
+  },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: PrimitiveTokens.radius.full,
+    flexShrink: 0,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontFamily: PrimitiveTokens.font.family.bold,
+  },
+  ringsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  ringCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 2,
+  },
+  dayLabelWrap: {
+    alignItems: 'center',
+    gap: 3,
+  },
+  todayDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
+  ringWrap: {
+    position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  statLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  statHeader: {
-    fontSize: 11.5,
-    fontFamily: PrimitiveTokens.font.family.semibold,
-    lineHeight: 15,
-  },
-  statValue: {
-    fontSize: 15.5,
+  ringScoreText: {
+    position: 'absolute',
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    lineHeight: 20,
-    marginTop: 2,
+    includeFontPadding: false,
   },
-  statUnit: {
+  ringDayLabel: {
     fontSize: 11.5,
-    fontFamily: PrimitiveTokens.font.family.semibold,
+    lineHeight: 15,
   },
   tabular: {
     fontVariant: ['tabular-nums'],

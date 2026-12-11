@@ -13,13 +13,12 @@ import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AmbientAtmosphere, Button } from '@/components/ui';
+import { AmbientAtmosphere, Button, getFloatingTabBarMetrics } from '@/components/ui';
 import { ScaledText as Text } from '@/components/ui/Text';
 import {
   buildChartWeekData,
   buildMonthData,
   buildPeriodInsight,
-  buildStreakWeekDays,
   type ChartDayItem,
   computeProgressFetchError,
   type DayDetailData,
@@ -32,6 +31,7 @@ import {
   resolveDayMetrics,
   SathyInsightCard,
   StatsSkeleton,
+  StreakBannerPill,
   StreakHubCard,
 } from '@/components/stats';
 import { useTheme } from '@/hooks/use-theme';
@@ -51,10 +51,16 @@ export default function StatsScreen() {
 
   const isSmallPhone = windowWidth < 360;
   const isCompact = windowHeight < 720 || windowWidth < 380;
+  const isLandscapeShort = windowWidth > windowHeight && windowHeight < 520;
   const isTablet = windowWidth >= 768;
   const isLargeTablet = windowWidth >= 1024;
   const containerMaxWidth = isLargeTablet ? 640 : isTablet ? 560 : 460;
   const horizontalPadding = isTablet ? 32 : isSmallPhone ? 12 : isCompact ? 16 : 20;
+  const tabBarMetrics = getFloatingTabBarMetrics(windowWidth, insets);
+  const scrollBottomPadding = Math.max(
+    tabBarMetrics.topEdgeFromBottom + 32,
+    insets.bottom + 128
+  );
 
   // Data State
   const [prevUserId, setPrevUserId] = useState<string | undefined>(userId);
@@ -66,10 +72,10 @@ export default function StatsScreen() {
   const [hasError, setHasError] = useState(false);
 
   // Interactive UI Controls
-  const [selectedMetric, setSelectedMetric] = useState<MetricType>('score');
+  const [selectedMetric, setSelectedMetric] = useState<MetricType>('water');
   const [selectedRange, setSelectedRange] = useState<RangeType>('week');
   const [weekOffset, setWeekOffset] = useState<number>(0);
-  const [isTableMode, setIsTableMode] = useState(false);
+  const [monthOffset, setMonthOffset] = useState<number>(0);
   const [selectedDayDetail, setSelectedDayDetail] = useState<DayDetailData | null>(null);
 
   // Reset state synchronously during render when authenticated account changes
@@ -79,6 +85,8 @@ export default function StatsScreen() {
     setHistory([]);
     setGoals(null);
     setHasError(false);
+    setWeekOffset(0);
+    setMonthOffset(0);
     setSelectedDayDetail(null);
     setLoading(Boolean(userId));
   }
@@ -175,7 +183,7 @@ export default function StatsScreen() {
 
         const [statsRes, historyRes, goalsRes] = await Promise.allSettled([
           routineService.getRoutineStats(),
-          routineService.getRoutineHistory(1, 45),
+          routineService.getRoutineHistory(1, 95),
           routineService.getUserGoals(),
         ]);
 
@@ -278,9 +286,15 @@ export default function StatsScreen() {
   }, [activeDateKey]);
   const todayStr = activeDateKey;
 
-  const streakWeekDays = useMemo(
-    () => buildStreakWeekDays(today, routinesByDate, statsScoresMap),
-    [today, routinesByDate, statsScoresMap]
+  const todayScore = useMemo(
+    () =>
+      resolveDayMetrics(
+        todayStr,
+        routinesByDate.get(todayStr),
+        statsScoresMap.get(todayStr),
+        goals
+      ).score,
+    [todayStr, routinesByDate, statsScoresMap, goals]
   );
 
   const weekData = useMemo(
@@ -299,16 +313,37 @@ export default function StatsScreen() {
     () =>
       buildMonthData({
         today,
+        monthOffset,
         routinesByDate,
         statsScoresMap,
         goals,
       }),
-    [today, routinesByDate, statsScoresMap, goals]
+    [today, monthOffset, routinesByDate, statsScoresMap, goals]
   );
 
   const isEmpty = (stats?.totalDays || 0) === 0 && history.length === 0;
-  const activeAvgScore = selectedRange === 'month' ? monthData.avgScore : weekData.avgScore;
   const activeBestDay = selectedRange === 'month' ? monthData.bestDay : weekData.bestDay;
+
+  const headerTitle =
+    selectedRange === 'month'
+      ? monthOffset === 0
+        ? 'This month'
+        : monthOffset === -1
+          ? 'Last month'
+          : monthData.monthName
+      : weekOffset === 0
+        ? 'This week'
+        : weekOffset === -1
+          ? 'Last week'
+          : weekData.weekLabel;
+
+  const prevDisabled = selectedRange === 'month' ? monthOffset <= -2 : weekOffset <= -2;
+  const nextDisabled = selectedRange === 'month' ? monthOffset >= 0 : weekOffset >= 0;
+
+  const periodCenterLabel =
+    selectedRange === 'month'
+      ? `${monthData.monthName} ${monthData.year}`
+      : weekData.weekLabel;
 
   const insight = useMemo(
     () =>
@@ -373,43 +408,95 @@ export default function StatsScreen() {
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <AmbientAtmosphere />
 
-      {/* Screen Header (Matches TodayHeader layout & typography) */}
+      {/* Screen Header (Matches Mockup: Eyebrow + Period Title + Week/Month Toggle) */}
       <View
         style={[
           styles.headerBar,
           {
             backgroundColor: theme.colors.background,
-            paddingTop: insets.top + (Platform.OS === 'android' ? 12 : 8),
+            paddingTop: insets.top + (isLandscapeShort ? 4 : Platform.OS === 'android' ? 12 : 8),
             paddingLeft: insets.left + horizontalPadding,
             paddingRight: insets.right + horizontalPadding,
           },
         ]}>
         <View style={[styles.headerBarInner, { maxWidth: containerMaxWidth }]}>
-          <Text
-            style={[
-              styles.headerEyebrow,
-              {
-                color: theme.isDark
-                  ? theme.colors.success
-                  : PrimitiveTokens.color.forest[600],
-              },
-            ]}>
-            PROGRESS
-          </Text>
-          <Text
-            style={[
-              styles.title,
-              {
-                color: theme.colors.text,
-                fontSize: isTablet ? 28 : isSmallPhone ? 22 : 24,
-                lineHeight: isTablet ? 34 : isSmallPhone ? 28 : 30,
-              },
-            ]}>
-            Your consistency
-          </Text>
-          <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
-            How your three daily steps add up over time.
-          </Text>
+          <View style={styles.headerTitleRow}>
+            <View style={styles.headerTitleCol}>
+              <Text
+                style={[
+                  styles.headerEyebrow,
+                  {
+                    color: theme.isDark
+                      ? theme.colors.success
+                      : PrimitiveTokens.color.forest[600],
+                  },
+                ]}>
+                PROGRESS
+              </Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                style={[
+                  styles.title,
+                  {
+                    color: theme.colors.text,
+                    fontSize: isTablet ? 28 : isSmallPhone ? 22 : 24,
+                    lineHeight: isTablet ? 34 : isSmallPhone ? 28 : 30,
+                  },
+                ]}>
+                {headerTitle}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.rangeSegTrack,
+                {
+                  backgroundColor: theme.colors.surfaceAlt,
+                  borderColor: theme.colors.border,
+                },
+              ]}>
+              {(['week', 'month'] as RangeType[]).map((r) => {
+                const isActive = selectedRange === r;
+                const label = r === 'week' ? 'Week' : 'Month';
+                return (
+                  <Pressable
+                    key={r}
+                    onPress={() => setSelectedRange(r)}
+                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: isActive }}
+                    accessibilityLabel={`${label} view`}
+                    style={[
+                      styles.rangeSegBtn,
+                      { minWidth: isSmallPhone ? 58 : 68 },
+                      isActive && [
+                        styles.rangeSegBtnActive,
+                        {
+                          backgroundColor: theme.colors.surface,
+                          borderColor: theme.colors.borderSubtle,
+                        },
+                      ],
+                    ]}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.rangeSegBtnText,
+                        {
+                          color: isActive ? theme.colors.text : theme.colors.textSecondary,
+                          fontFamily: isActive
+                            ? PrimitiveTokens.font.family.extrabold
+                            : PrimitiveTokens.font.family.semibold,
+                        },
+                      ]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
       </View>
 
@@ -420,13 +507,14 @@ export default function StatsScreen() {
             refreshing={refreshing}
             onRefresh={onRefresh}
             tintColor={theme.colors.success}
+            colors={[theme.colors.success]}
           />
         }
         contentContainerStyle={[
           styles.scrollContent,
           {
             maxWidth: containerMaxWidth,
-            paddingBottom: Math.max(insets.bottom + 128, 144),
+            paddingBottom: scrollBottomPadding,
             paddingLeft: insets.left + horizontalPadding,
             paddingRight: insets.right + horizontalPadding,
           },
@@ -466,98 +554,122 @@ export default function StatsScreen() {
           </View>
         ) : (
           <View style={styles.content}>
-            {/* 1. Streak & Sunrise Path Hero Card */}
-            <StreakHubCard
-              currentStreak={stats?.currentStreak || 0}
-              maxStreak={stats?.maxStreak || 0}
-              avgScore={activeAvgScore}
-              totalDays={stats?.totalDays || 0}
-              weekDays={streakWeekDays}
-              range={selectedRange}
-              isEmpty={isEmpty}
-            />
+            {/* 1. Unified Period Selector & Avg Pill Bar */}
+            <View
+              style={[
+                styles.periodBar,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                },
+              ]}>
+              <Pressable
+                onPress={() =>
+                  selectedRange === 'month'
+                    ? setMonthOffset((prev) => Math.max(-2, prev - 1))
+                    : setWeekOffset((prev) => Math.max(-2, prev - 1))
+                }
+                disabled={prevDisabled}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={selectedRange === 'month' ? 'Previous month' : 'Previous week'}
+                accessibilityState={{ disabled: prevDisabled }}
+                style={({ pressed }) => [
+                  styles.periodArrowBtn,
+                  { backgroundColor: theme.colors.surfaceAlt },
+                  prevDisabled && { opacity: 0.35 },
+                  pressed && !prevDisabled && { opacity: 0.78 },
+                ]}>
+                <Ionicons name="chevron-back" size={16} color={theme.colors.text} />
+              </Pressable>
 
-            {/* 2. Trends Section Heading with Inline Week / Month Selector */}
-            <View style={styles.sectionHeadingRow}>
-              <Text style={[styles.sectionHeading, { color: theme.colors.textSecondary }]}>
-                TRENDS
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                style={[styles.periodCenterText, { color: theme.colors.text }]}>
+                {periodCenterLabel}
               </Text>
 
-              <View
-                style={[
-                  styles.rangeSegTrack,
-                  {
-                    backgroundColor: theme.colors.surfaceAlt,
-                    borderColor: theme.colors.border,
-                  },
+              <Pressable
+                onPress={() =>
+                  selectedRange === 'month'
+                    ? setMonthOffset((prev) => Math.min(0, prev + 1))
+                    : setWeekOffset((prev) => Math.min(0, prev + 1))
+                }
+                disabled={nextDisabled}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={selectedRange === 'month' ? 'Next month' : 'Next week'}
+                accessibilityState={{ disabled: nextDisabled }}
+                style={({ pressed }) => [
+                  styles.periodArrowBtn,
+                  { backgroundColor: theme.colors.surfaceAlt },
+                  nextDisabled && { opacity: 0.35 },
+                  pressed && !nextDisabled && { opacity: 0.78 },
                 ]}>
-                {(['week', 'month'] as RangeType[]).map((r) => {
-                  const isActive = selectedRange === r;
-                  const label = r === 'week' ? 'Week' : 'Month';
-                  return (
-                    <Pressable
-                      key={r}
-                      onPress={() => setSelectedRange(r)}
-                      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: isActive }}
-                      accessibilityLabel={`${label} view`}
-                      style={[
-                        styles.rangeSegBtn,
-                        isActive && [
-                          styles.rangeSegBtnActive,
-                          {
-                            backgroundColor: theme.colors.surface,
-                            borderColor: theme.colors.borderSubtle,
-                          },
-                        ],
-                      ]}>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.rangeSegBtnText,
-                          {
-                            color: isActive ? theme.colors.text : theme.colors.textSecondary,
-                            fontFamily: isActive
-                              ? PrimitiveTokens.font.family.extrabold
-                              : PrimitiveTokens.font.family.semibold,
-                          },
-                        ]}>
-                        {label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                <Ionicons name="chevron-forward" size={16} color={theme.colors.text} />
+              </Pressable>
             </View>
 
-            {selectedRange === 'week' ? (
-              <MetricChartCard
-                days={weekData.days}
-                selectedMetric={selectedMetric}
-                onSelectMetric={setSelectedMetric}
-                weekOffset={weekOffset}
-                onNavigateWeek={(dir) =>
-                  setWeekOffset((prev) => Math.max(-2, Math.min(0, prev + dir)))
-                }
-                weekLabel={weekData.weekLabel}
-                isTableMode={isTableMode}
-                onToggleTableMode={() => setIsTableMode((prev) => !prev)}
-                onSelectDay={handleOpenDayModal}
-                userGoals={goals}
+            {/* 2. Separate Streak Summary Pill */}
+            <View style={styles.streakPillWrap}>
+              <StreakBannerPill
+                currentStreak={stats?.currentStreak || 0}
+                maxStreak={stats?.maxStreak || 0}
+                avgScore={selectedRange === 'month' ? monthData.avgScore : weekData.avgScore}
                 isEmpty={isEmpty}
               />
+            </View>
+
+            {/* 3. Main View: Week (Daily Score Rings + Breakdown) or Month Calendar */}
+            {selectedRange === 'week' ? (
+              <>
+                <StreakHubCard
+                  currentStreak={stats?.currentStreak || 0}
+                  maxStreak={stats?.maxStreak || 0}
+                  todayScore={todayScore}
+                  weekDays={weekData.days}
+                  weekOffset={weekOffset}
+                  onSelectDay={handleOpenDayModal}
+                  isEmpty={isEmpty}
+                />
+
+                <View style={styles.sectionHeadingRow}>
+                  <Text style={[styles.sectionHeading, { color: theme.colors.textSecondary }]}>
+                    WEEKLY TRENDS
+                  </Text>
+                  <Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>
+                    {weekData.weekLabel}
+                  </Text>
+                </View>
+
+                <MetricChartCard
+                  days={weekData.days}
+                  selectedMetric={selectedMetric}
+                  onSelectMetric={setSelectedMetric}
+                  onSelectDay={handleOpenDayModal}
+                  userGoals={goals}
+                  isEmpty={isEmpty}
+                />
+              </>
             ) : (
               <MonthlyHeatmapCard
                 monthName={monthData.monthName}
                 days={monthData.days}
                 firstDayOffset={monthData.firstDayOffset}
+                loggedDaysCount={monthData.loggedDaysCount}
+                streakDaysCount={monthData.streakDaysCount}
+                elapsedDaysCount={monthData.elapsedDaysCount}
+                bestScore={monthData.bestDay?.score ?? 0}
                 onSelectDay={handleOpenHeatmapDayModal}
               />
             )}
 
             {/* 3. Sathy Companion Insight Card */}
-            <SathyInsightCard periodTag={insight.periodTag} message={insight.message} />
+            <View style={styles.insightSection}>
+              <SathyInsightCard periodTag={insight.periodTag} message={insight.message} />
+            </View>
           </View>
         )}
       </ScrollView>
@@ -591,16 +703,21 @@ const styles = StyleSheet.create({
     letterSpacing: 1.0,
     textTransform: 'uppercase',
   },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: PrimitiveTokens.space[2],
+  },
+  headerTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: PrimitiveTokens.space[2],
+  },
   title: {
     fontFamily: PrimitiveTokens.font.family.extrabold,
     letterSpacing: -0.5,
     marginTop: PrimitiveTokens.space['0_5'],
-  },
-  subtitle: {
-    fontSize: 13,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    lineHeight: 18,
-    marginTop: 2,
   },
   scrollContent: {
     width: '100%',
@@ -609,7 +726,28 @@ const styles = StyleSheet.create({
   },
   content: {
     width: '100%',
-    gap: PrimitiveTokens.space[3],
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: PrimitiveTokens.space[5],
+    marginBottom: PrimitiveTokens.space['2_5'],
+    paddingHorizontal: PrimitiveTokens.space[1],
+  },
+  sectionHeading: {
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    lineHeight: 16,
+    letterSpacing: 1.0,
+  },
+  sectionHint: {
+    fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    lineHeight: 18,
+  },
+  insightSection: {
+    marginTop: PrimitiveTokens.space[5],
   },
   errorContainer: {
     alignItems: 'center',
@@ -640,20 +778,31 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: PrimitiveTokens.space[2],
   },
-  sectionHeadingRow: {
+  periodBar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 5,
     gap: PrimitiveTokens.space[2],
-    marginTop: PrimitiveTokens.space[1],
-    paddingHorizontal: PrimitiveTokens.space[1],
+    marginBottom: PrimitiveTokens.space['2_5'],
   },
-  sectionHeading: {
-    fontSize: 12,
-    fontFamily: PrimitiveTokens.font.family.bold,
-    lineHeight: 16,
-    letterSpacing: 1.0,
+  streakPillWrap: {
+    marginBottom: PrimitiveTokens.space[3],
+  },
+  periodArrowBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodCenterText: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 13.5,
+    fontFamily: PrimitiveTokens.font.family.semibold,
   },
   rangeSegTrack: {
     flexDirection: 'row',

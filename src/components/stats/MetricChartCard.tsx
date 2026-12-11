@@ -253,8 +253,8 @@ export function MetricChartCard({
   return (
     <Card
       shadow="none"
-      padding={isTablet ? 20 : isSmallPhone ? 12 : PrimitiveTokens.space[4]}
-      radius={22}
+      padding={isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4]}
+      radius={20}
       style={[styles.card, { borderColor: theme.colors.border }]}>
       {/* Section Header + Real Period Summary */}
       <View style={styles.chartHeaderRow}>
@@ -574,6 +574,7 @@ const styles = StyleSheet.create({
   },
   metricHeading: {
     fontSize: 16,
+    lineHeight: 22,
     fontFamily: PrimitiveTokens.font.family.bold,
   },
   summaryBadge: {

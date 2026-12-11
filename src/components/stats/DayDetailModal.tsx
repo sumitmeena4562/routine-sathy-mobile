@@ -41,8 +41,9 @@ export function DayDetailModal({ visible, onClose, data }: DayDetailModalProps) 
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const isSmallPhone = width < 360;
-  const isTablet = width >= 768;
+  const availableWidth = Math.max(260, width - insets.left - insets.right);
+  const isSmallPhone = availableWidth < 360;
+  const isTablet = availableWidth >= 768;
 
   if (!data) return null;
 
@@ -123,10 +124,10 @@ export function DayDetailModal({ visible, onClose, data }: DayDetailModalProps) 
             {
               backgroundColor: theme.colors.background,
               borderColor: theme.colors.border,
-              maxWidth: isTablet ? 480 : undefined,
+              maxWidth: isTablet ? 480 : 440,
               maxHeight: Math.round(height * 0.9),
-              borderLeftWidth: isTablet ? 1 : 0,
-              borderRightWidth: isTablet ? 1 : 0,
+              borderLeftWidth: isTablet || availableWidth > 440 ? 1 : 0,
+              borderRightWidth: isTablet || availableWidth > 440 ? 1 : 0,
               paddingBottom: Math.max(insets.bottom + 12, PrimitiveTokens.space[5]),
               paddingLeft: Math.max(insets.left, isSmallPhone ? PrimitiveTokens.space[4] : PrimitiveTokens.space[5]),
               paddingRight: Math.max(insets.right, isSmallPhone ? PrimitiveTokens.space[4] : PrimitiveTokens.space[5]),

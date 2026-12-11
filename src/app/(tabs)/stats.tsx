@@ -56,7 +56,10 @@ export default function StatsScreen() {
   const containerMaxWidth = isLargeTablet ? 640 : isTablet ? 560 : 460;
   const horizontalPadding = isTablet ? 32 : isSmallPhone ? 12 : isCompact ? 16 : 20;
   const tabBarMetrics = getFloatingTabBarMetrics(windowWidth, insets);
-  const scrollBottomPadding = tabBarMetrics.topEdgeFromBottom + (isCompact ? 24 : 32);
+  const scrollBottomPadding = Math.max(
+    tabBarMetrics.topEdgeFromBottom + 32,
+    insets.bottom + 128
+  );
 
   // Data State
   const [prevUserId, setPrevUserId] = useState<string | undefined>(userId);
@@ -425,33 +428,34 @@ export default function StatsScreen() {
           },
         ]}>
         <View style={[styles.headerBarInner, { maxWidth: containerMaxWidth }]}>
-          <Text
-            style={[
-              styles.headerEyebrow,
-              {
-                color: theme.isDark
-                  ? theme.colors.success
-                  : PrimitiveTokens.color.forest[600],
-              },
-            ]}>
-            PROGRESS
-          </Text>
-
           <View style={styles.headerTitleRow}>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.78}
-              style={[
-                styles.title,
-                {
-                  color: theme.colors.text,
-                  fontSize: isTablet ? 28 : isSmallPhone ? 23 : 26,
-                  lineHeight: isTablet ? 34 : isSmallPhone ? 29 : 32,
-                },
-              ]}>
-              {headerTitle}
-            </Text>
+            <View style={styles.headerTitleCol}>
+              <Text
+                style={[
+                  styles.headerEyebrow,
+                  {
+                    color: theme.isDark
+                      ? theme.colors.success
+                      : PrimitiveTokens.color.forest[600],
+                  },
+                ]}>
+                PROGRESS
+              </Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                style={[
+                  styles.title,
+                  {
+                    color: theme.colors.text,
+                    fontSize: isTablet ? 28 : isSmallPhone ? 22 : 24,
+                    lineHeight: isTablet ? 34 : isSmallPhone ? 28 : 30,
+                  },
+                ]}>
+                {headerTitle}
+              </Text>
+            </View>
 
             <View
               style={[
@@ -616,7 +620,7 @@ export default function StatsScreen() {
               </Pressable>
             </View>
 
-            {/* 2. Main View: Week (Streak + 7-Day Score Rings Hero + Breakdown) or Month Heatmap */}
+            {/* 2. Main View: Week (Streak + Breakdown) or Month Calendar */}
             {selectedRange === 'week' ? (
               <>
                 <StreakHubCard
@@ -628,6 +632,15 @@ export default function StatsScreen() {
                   onSelectDay={handleOpenDayModal}
                   isEmpty={isEmpty}
                 />
+
+                <View style={styles.sectionHeadingRow}>
+                  <Text style={[styles.sectionHeading, { color: theme.colors.textSecondary }]}>
+                    WEEKLY TRENDS
+                  </Text>
+                  <Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>
+                    {weekData.weekLabel}
+                  </Text>
+                </View>
 
                 <MetricChartCard
                   days={weekData.days}
@@ -652,7 +665,9 @@ export default function StatsScreen() {
             )}
 
             {/* 3. Sathy Companion Insight Card */}
-            <SathyInsightCard periodTag={insight.periodTag} message={insight.message} />
+            <View style={styles.insightSection}>
+              <SathyInsightCard periodTag={insight.periodTag} message={insight.message} />
+            </View>
           </View>
         )}
       </ScrollView>
@@ -688,16 +703,19 @@ const styles = StyleSheet.create({
   },
   headerTitleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: PrimitiveTokens.space[2],
-    marginTop: PrimitiveTokens.space['0_5'],
+  },
+  headerTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: PrimitiveTokens.space[2],
   },
   title: {
-    flexShrink: 1,
     fontFamily: PrimitiveTokens.font.family.extrabold,
     letterSpacing: -0.5,
+    marginTop: PrimitiveTokens.space['0_5'],
   },
   scrollContent: {
     width: '100%',
@@ -706,7 +724,28 @@ const styles = StyleSheet.create({
   },
   content: {
     width: '100%',
-    gap: PrimitiveTokens.space[3],
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: PrimitiveTokens.space[5],
+    marginBottom: PrimitiveTokens.space['2_5'],
+    paddingHorizontal: PrimitiveTokens.space[1],
+  },
+  sectionHeading: {
+    fontSize: 12,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    lineHeight: 16,
+    letterSpacing: 1.0,
+  },
+  sectionHint: {
+    fontSize: 13,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    lineHeight: 18,
+  },
+  insightSection: {
+    marginTop: PrimitiveTokens.space[5],
   },
   errorContainer: {
     alignItems: 'center',
@@ -741,15 +780,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderRadius: PrimitiveTokens.radius.full,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 6,
+    padding: 5,
     gap: PrimitiveTokens.space[2],
+    marginBottom: PrimitiveTokens.space[3],
   },
   periodArrowBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },

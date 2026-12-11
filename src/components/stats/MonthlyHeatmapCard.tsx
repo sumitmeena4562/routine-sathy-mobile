@@ -74,7 +74,7 @@ export function MonthlyHeatmapCard({
   const cardPadding = isTablet
     ? 20
     : isSmallPhone
-      ? PrimitiveTokens.space[3]
+      ? 14
       : PrimitiveTokens.space[4];
 
   const amberColor = theme.isDark
@@ -212,7 +212,7 @@ export function MonthlyHeatmapCard({
     <Card
       shadow="none"
       padding={cardPadding}
-      radius={22}
+      radius={20}
       style={[styles.card, { borderColor: theme.colors.border }]}>
       {/* Header */}
       <View style={styles.headerRow}>
@@ -472,6 +472,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 16,
+    lineHeight: 22,
     fontFamily: PrimitiveTokens.font.family.bold,
   },
   tapHintText: {

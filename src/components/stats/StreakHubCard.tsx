@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { ScaledText as Text } from '@/components/ui/Text';
 import { useTheme } from '@/hooks/use-theme';
-import { PrimitiveTokens } from '@/theme/tokens.generated';
+import { PrimitiveTokens, SemanticLightTokens } from '@/theme/tokens.generated';
 import type { DayStreakItem } from '@/types/routine';
 import type { ChartDayItem } from './progressUtils';
 
@@ -76,28 +76,24 @@ export function StreakHubCard({
     ? {
         label: 'At risk today',
         color: amberTextColor,
-        bg: theme.isDark ? 'rgba(251, 191, 36, 0.14)' : PrimitiveTokens.color.amber[100],
-        border: theme.isDark ? 'rgba(251, 191, 36, 0.28)' : PrimitiveTokens.color.amber[300],
+        bg: theme.isDark ? 'rgba(251, 191, 36, 0.14)' : SemanticLightTokens.color.bg.tileAmber,
       }
     : isPersonalBest
       ? {
           label: 'Personal best',
           color: amberTextColor,
-          bg: theme.isDark ? 'rgba(251, 191, 36, 0.14)' : PrimitiveTokens.color.amber[100],
-          border: theme.isDark ? 'rgba(251, 191, 36, 0.28)' : PrimitiveTokens.color.amber[300],
+          bg: theme.isDark ? 'rgba(251, 191, 36, 0.14)' : SemanticLightTokens.color.bg.tileAmber,
         }
       : isStreakSafe
         ? {
             label: 'Streak safe',
             color: emeraldColor,
-            bg: theme.isDark ? 'rgba(91, 219, 139, 0.14)' : PrimitiveTokens.color.fern[100],
-            border: theme.isDark ? 'rgba(91, 219, 139, 0.28)' : PrimitiveTokens.color.fern[200],
+            bg: theme.isDark ? 'rgba(91, 219, 139, 0.14)' : SemanticLightTokens.color.bg.tileMint,
           }
         : {
             label: 'Goal 60+ pts',
             color: theme.colors.textSecondary,
             bg: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : theme.colors.surfaceAlt,
-            border: theme.colors.borderSubtle,
           };
 
   const displayedStreak = isEmpty ? 0 : currentStreak;
@@ -107,15 +103,10 @@ export function StreakHubCard({
   const flameBadgeBg = hasFlameGlow
     ? theme.isDark
       ? 'rgba(251, 191, 36, 0.14)'
-      : PrimitiveTokens.color.amber[100]
+      : SemanticLightTokens.color.bg.tileAmber
     : theme.isDark
       ? 'rgba(255, 255, 255, 0.06)'
       : theme.colors.surfaceAlt;
-  const flameBadgeBorder = hasFlameGlow
-    ? theme.isDark
-      ? 'rgba(251, 191, 36, 0.28)'
-      : PrimitiveTokens.color.amber[300]
-    : theme.colors.borderSubtle;
 
   return (
     <LinearGradient
@@ -136,11 +127,10 @@ export function StreakHubCard({
             style={[
               styles.flameBadge,
               {
-                width: isSmallPhone ? 38 : 42,
-                height: isSmallPhone ? 38 : 42,
-                borderRadius: isSmallPhone ? 12 : 14,
+                width: isSmallPhone ? 40 : 44,
+                height: isSmallPhone ? 40 : 44,
+                borderRadius: 14,
                 backgroundColor: flameBadgeBg,
-                borderColor: flameBadgeBorder,
               },
             ]}>
             <Ionicons
@@ -186,7 +176,7 @@ export function StreakHubCard({
         <View
           style={[
             styles.statusPill,
-            { backgroundColor: statusBadge.bg, borderColor: statusBadge.border },
+            { backgroundColor: statusBadge.bg },
           ]}>
           <Text
             numberOfLines={1}
@@ -347,7 +337,7 @@ export function StreakHubCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 22,
+    borderRadius: 20,
     borderWidth: 1,
   },
   streakTopRow: {
@@ -366,7 +356,6 @@ const styles = StyleSheet.create({
   flameBadge: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
     flexShrink: 0,
   },
   streakTextCol: {
@@ -384,19 +373,18 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   statusPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: PrimitiveTokens.radius.full,
-    borderWidth: 1,
     flexShrink: 0,
   },
   statusPillText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontFamily: PrimitiveTokens.font.family.bold,
   },
   bestStreakText: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     fontFamily: PrimitiveTokens.font.family.medium,
     marginTop: 2,
   },

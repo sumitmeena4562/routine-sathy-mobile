@@ -19,7 +19,7 @@ export function StatsSkeleton() {
   const isVeryNarrow = effectiveWidth < 340;
   const isSmallPhone = effectiveWidth < 360;
   const isTablet = effectiveWidth >= 768;
-  const cardPadding = isTablet ? 20 : isSmallPhone ? 12 : PrimitiveTokens.space[4];
+  const cardPadding = isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4];
   const ringSize = isTablet ? 46 : isVeryNarrow ? 31 : isSmallPhone ? 34 : 40;
   const barWidth = isTablet ? 34 : isVeryNarrow ? 18 : isSmallPhone ? 21 : 26;
 
@@ -39,11 +39,11 @@ export function StatsSkeleton() {
         accessibilityLabel="Loading progress consistency"
         style={styles.container}>
         {/* 1. Period Bar Skeleton */}
-        <SkeletonCard padding={6} borderRadius={999}>
+        <SkeletonCard padding={5} borderRadius={16}>
           <View style={styles.periodSkeletonRow}>
-            <Skeleton variant="circle" size={36} />
+            <Skeleton variant="rounded" width={34} height={34} borderRadius={11} />
             <Skeleton variant="text" width={160} height={14} />
-            <Skeleton variant="circle" size={36} />
+            <Skeleton variant="rounded" width={34} height={34} borderRadius={11} />
           </View>
         </SkeletonCard>
 
@@ -57,16 +57,16 @@ export function StatsSkeleton() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Skeleton
                 variant="rounded"
-                width={isSmallPhone ? 38 : 42}
-                height={isSmallPhone ? 38 : 42}
-                borderRadius={isSmallPhone ? 12 : 14}
+                width={isSmallPhone ? 40 : 44}
+                height={isSmallPhone ? 40 : 44}
+                borderRadius={14}
               />
               <View style={{ gap: 6 }}>
                 <Skeleton variant="text" width={118} height={18} />
                 <Skeleton variant="text" width={96} height={12} />
               </View>
             </View>
-            <Skeleton variant="rounded" width={88} height={26} borderRadius={999} />
+            <Skeleton variant="rounded" width={88} height={22} borderRadius={999} />
           </View>
           <Skeleton variant="text" width={132} height={12} style={{ marginTop: 22 }} />
 
@@ -101,7 +101,12 @@ export function StatsSkeleton() {
         {/* 3. Sathy Insight Card Skeleton */}
         <SkeletonCard padding={cardPadding} borderRadius={20}>
           <View style={styles.insightRow}>
-            <Skeleton variant="rounded" width={40} height={40} borderRadius={14} />
+            <Skeleton
+              variant="rounded"
+              width={isSmallPhone ? 40 : 44}
+              height={isSmallPhone ? 40 : 44}
+              borderRadius={14}
+            />
             <View style={{ flex: 1 }}>
               <SkeletonText lines={3} widths={['46%', '92%', '74%']} lineHeight={13} />
             </View>
@@ -122,7 +127,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   heroCard: {
-    borderRadius: 22,
+    borderRadius: 20,
     borderWidth: 1,
   },
   heroTopRow: {

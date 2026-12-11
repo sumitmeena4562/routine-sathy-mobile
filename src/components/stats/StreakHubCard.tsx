@@ -13,6 +13,102 @@ import type { ChartDayItem } from './progressUtils';
 
 export type StreakDayItem = DayStreakItem;
 
+export interface StreakBannerPillProps {
+  currentStreak: number;
+  maxStreak: number;
+  avgScore: number | null;
+  isEmpty?: boolean;
+}
+
+/**
+ * Compact, standalone Streak capsule bar:
+ * Left: flame + "{N}-day streak" | Right: "{avg} avg · best {M}".
+ */
+export function StreakBannerPill({
+  currentStreak,
+  maxStreak,
+  avgScore,
+  isEmpty = false,
+}: StreakBannerPillProps) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const effectiveWidth = Math.max(260, width - insets.left - insets.right);
+  const isSmallPhone = effectiveWidth < 360;
+  const isTablet = effectiveWidth >= 768;
+
+  const displayedStreak = isEmpty ? 0 : currentStreak;
+  const bestStreakCount = isEmpty ? 0 : maxStreak;
+  const hasFlameGlow = displayedStreak > 0 || !isEmpty;
+
+  const amberColor = theme.isDark
+    ? PrimitiveTokens.color.amber[400]
+    : PrimitiveTokens.color.amber[600];
+
+  const rightSummary =
+    avgScore !== null && !isEmpty
+      ? `${avgScore} avg · best ${bestStreakCount}`
+      : `best ${bestStreakCount}`;
+
+  return (
+    <View
+      accessible={true}
+      accessibilityRole="text"
+      accessibilityLabel={`${displayedStreak}-day streak, ${rightSummary}`}
+      style={[
+        styles.streakPillCard,
+        {
+          backgroundColor: theme.isDark
+            ? PrimitiveTokens.color.forest.card
+            : theme.colors.surface,
+          borderColor: theme.colors.border,
+          paddingHorizontal: isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4],
+          paddingVertical: isTablet ? 14 : isSmallPhone ? 11 : 13,
+        },
+      ]}>
+      <View style={styles.streakPillLeft}>
+        <Ionicons
+          name="flame"
+          size={isSmallPhone ? 18 : 20}
+          color={hasFlameGlow ? amberColor : theme.colors.textMuted}
+        />
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+          maxFontSizeMultiplier={1.15}
+          style={[
+            styles.streakPillTitle,
+            {
+              color: theme.colors.text,
+              fontSize: isTablet ? 17 : isSmallPhone ? 15 : 16,
+              lineHeight: isTablet ? 22 : isSmallPhone ? 19 : 21,
+            },
+          ]}>
+          {displayedStreak}-day streak
+        </Text>
+      </View>
+
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        maxFontSizeMultiplier={1.15}
+        style={[
+          styles.streakPillMeta,
+          styles.tabular,
+          {
+            color: theme.colors.textSecondary,
+            fontSize: isSmallPhone ? 12 : 13.5,
+            lineHeight: isSmallPhone ? 17 : 18,
+          },
+        ]}>
+        {rightSummary}
+      </Text>
+    </View>
+  );
+}
+
 export interface StreakHubCardProps {
   currentStreak: number;
   maxStreak: number;
@@ -63,9 +159,6 @@ export function StreakHubCard({
   const emeraldColor = theme.isDark
     ? theme.colors.success
     : PrimitiveTokens.color.fern[600];
-  const dividerColor = theme.isDark
-    ? 'rgba(91, 219, 139, 0.14)'
-    : theme.colors.borderSubtle;
 
   const isAtRisk = isCurrentWeek && !isEmpty && currentStreak > 0 && todayScore < 60;
   const isStreakSafe = isCurrentWeek && !isEmpty && todayScore >= 60;
@@ -96,18 +189,6 @@ export function StreakHubCard({
             bg: theme.isDark ? 'rgba(255, 255, 255, 0.06)' : theme.colors.surfaceAlt,
           };
 
-  const displayedStreak = isEmpty ? 0 : currentStreak;
-  const streakUnit = displayedStreak === 1 ? 'day streak' : 'days streak';
-  const bestStreakCount = isEmpty ? 0 : maxStreak;
-  const hasFlameGlow = displayedStreak > 0 || !isEmpty;
-  const flameBadgeBg = hasFlameGlow
-    ? theme.isDark
-      ? 'rgba(251, 191, 36, 0.14)'
-      : SemanticLightTokens.color.bg.tileAmber
-    : theme.isDark
-      ? 'rgba(255, 255, 255, 0.06)'
-      : theme.colors.surfaceAlt;
-
   return (
     <LinearGradient
       colors={gradientColors}
@@ -120,80 +201,36 @@ export function StreakHubCard({
           padding: isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4],
         },
       ]}>
-      {/* Hero Streak Header */}
-      <View style={styles.streakTopRow}>
-        <View style={styles.streakLeftRow}>
-          <View
-            style={[
-              styles.flameBadge,
-              {
-                width: isSmallPhone ? 40 : 44,
-                height: isSmallPhone ? 40 : 44,
-                borderRadius: 14,
-                backgroundColor: flameBadgeBg,
-              },
-            ]}>
-            <Ionicons
-              name="flame"
-              size={isSmallPhone ? 18 : 20}
-              color={hasFlameGlow ? amberColor : theme.colors.textMuted}
-            />
-          </View>
-
-          <View style={styles.streakTextCol}>
-            <Text
-              style={[
-                styles.unitText,
-                {
-                  color: theme.colors.text,
-                  fontSize: isTablet ? 20 : isSmallPhone ? 16 : 18,
-                  lineHeight: isTablet ? 28 : isSmallPhone ? 24 : 26,
-                },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}>
-              <Text
-                style={[
-                  styles.bigNumber,
-                  {
-                    color: theme.colors.text,
-                    fontSize: isTablet ? 26 : isSmallPhone ? 21 : 23,
-                  },
-                ]}>
-                {displayedStreak}
-              </Text>
-              {` ${streakUnit}`}
-            </Text>
-            <Text
-              style={[styles.bestStreakText, { color: theme.colors.textSecondary }]}
-              numberOfLines={1}>
-              Best streak: {bestStreakCount} {bestStreakCount === 1 ? 'day' : 'days'}
-            </Text>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.statusPill,
-            { backgroundColor: statusBadge.bg },
-          ]}>
+      {/* Daily Score Header */}
+      <View style={styles.ringsHeaderRow}>
+        <View style={styles.ringsHeaderLeft}>
           <Text
             numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            style={[styles.ringsTitle, { color: theme.colors.text }]}>
+            Daily score
+          </Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            style={[styles.ringsCaption, { color: theme.colors.textSecondary }]}>
+            Tap a day
+          </Text>
+        </View>
+
+        <View style={[styles.statusPill, { backgroundColor: statusBadge.bg }]}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
             style={[styles.statusPillText, { color: statusBadge.color }]}>
             {statusBadge.label}
           </Text>
         </View>
       </View>
 
-      <View style={[styles.divider, { backgroundColor: dividerColor }]} />
-
-      {/* 7-Day Daily Score Rings */}
-      <Text style={[styles.ringsCaption, { color: theme.colors.textSecondary }]}>
-        Daily score · tap a day
-      </Text>
-
+      {/* 7-Day Score Rings */}
       <View style={styles.ringsRow}>
         {weekDays.map((day) => {
           const hasScore = day.score > 0;
@@ -336,41 +373,58 @@ export function StreakHubCard({
 }
 
 const styles = StyleSheet.create({
+  streakPillCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: PrimitiveTokens.space[3],
+    borderRadius: PrimitiveTokens.radius.full,
+    borderWidth: 1,
+  },
+  streakPillLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: PrimitiveTokens.space['2_5'],
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  streakPillTitle: {
+    flexShrink: 1,
+    fontFamily: PrimitiveTokens.font.family.extrabold,
+    letterSpacing: -0.2,
+    includeFontPadding: false,
+  },
+  streakPillMeta: {
+    fontFamily: PrimitiveTokens.font.family.medium,
+    flexShrink: 1,
+    textAlign: 'right',
+    includeFontPadding: false,
+  },
   card: {
     borderRadius: 20,
     borderWidth: 1,
   },
-  streakTopRow: {
+  ringsHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: PrimitiveTokens.space[2],
+    marginBottom: PrimitiveTokens.space['3_5'],
   },
-  streakLeftRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: PrimitiveTokens.space[3],
+  ringsHeaderLeft: {
     flex: 1,
     minWidth: 0,
   },
-  flameBadge: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  streakTextCol: {
-    flex: 1,
-    minWidth: 0,
-    justifyContent: 'center',
-  },
-  bigNumber: {
-    fontFamily: PrimitiveTokens.font.family.extrabold,
-    letterSpacing: -0.4,
-    includeFontPadding: false,
-  },
-  unitText: {
+  ringsTitle: {
+    fontSize: 16,
+    lineHeight: 22,
     fontFamily: PrimitiveTokens.font.family.bold,
-    letterSpacing: -0.3,
+  },
+  ringsCaption: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontFamily: PrimitiveTokens.font.family.medium,
+    marginTop: 1,
   },
   statusPill: {
     paddingHorizontal: 10,
@@ -381,22 +435,6 @@ const styles = StyleSheet.create({
   statusPillText: {
     fontSize: 11,
     fontFamily: PrimitiveTokens.font.family.bold,
-  },
-  bestStreakText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    marginTop: 2,
-  },
-  divider: {
-    height: 1,
-    marginTop: PrimitiveTokens.space['3_5'],
-    marginBottom: PrimitiveTokens.space[3],
-  },
-  ringsCaption: {
-    fontSize: 12,
-    fontFamily: PrimitiveTokens.font.family.medium,
-    marginBottom: PrimitiveTokens.space['2_5'],
   },
   ringsRow: {
     flexDirection: 'row',

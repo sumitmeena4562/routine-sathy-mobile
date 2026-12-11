@@ -216,10 +216,17 @@ export function MonthlyHeatmapCard({
       style={[styles.card, { borderColor: theme.colors.border }]}>
       {/* Header */}
       <View style={styles.headerRow}>
-        <Text style={[styles.title, { color: theme.colors.text }]}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          style={[styles.title, { color: theme.colors.text }]}>
           Consistency calendar
         </Text>
-        <Text style={[styles.tapHintText, { color: theme.colors.textMuted }]}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.tapHintText, { color: theme.colors.textMuted }]}>
           Tap a day
         </Text>
       </View>
@@ -471,11 +478,14 @@ const styles = StyleSheet.create({
     gap: PrimitiveTokens.space[2],
   },
   title: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 16,
     lineHeight: 22,
     fontFamily: PrimitiveTokens.font.family.bold,
   },
   tapHintText: {
+    flexShrink: 0,
     fontSize: 12,
     fontFamily: PrimitiveTokens.font.family.medium,
   },

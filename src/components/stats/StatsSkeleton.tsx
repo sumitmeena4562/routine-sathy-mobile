@@ -42,33 +42,35 @@ export function StatsSkeleton() {
         <SkeletonCard padding={5} borderRadius={16}>
           <View style={styles.periodSkeletonRow}>
             <Skeleton variant="rounded" width={34} height={34} borderRadius={11} />
-            <Skeleton variant="text" width={160} height={14} />
+            <Skeleton variant="text" width={120} height={14} />
             <Skeleton variant="rounded" width={34} height={34} borderRadius={11} />
           </View>
         </SkeletonCard>
 
-        {/* 2. Unified Streak + Score Rings Hero Skeleton */}
+        {/* 2. Separate Streak Pill Skeleton */}
+        <SkeletonCard padding={isSmallPhone ? 12 : 14} borderRadius={999}>
+          <View style={styles.streakPillSkeletonRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Skeleton variant="circle" size={18} />
+              <Skeleton variant="text" width={104} height={16} />
+            </View>
+            <Skeleton variant="text" width={92} height={13} />
+          </View>
+        </SkeletonCard>
+
+        {/* 3. Daily Score Rings Card Skeleton */}
         <LinearGradient
           colors={heroGradient}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={[styles.heroCard, { borderColor: heroBorderColor, padding: cardPadding }]}>
           <View style={styles.heroTopRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Skeleton
-                variant="rounded"
-                width={isSmallPhone ? 40 : 44}
-                height={isSmallPhone ? 40 : 44}
-                borderRadius={14}
-              />
-              <View style={{ gap: 6 }}>
-                <Skeleton variant="text" width={118} height={18} />
-                <Skeleton variant="text" width={96} height={12} />
-              </View>
+            <View style={{ gap: 5 }}>
+              <Skeleton variant="text" width={96} height={16} />
+              <Skeleton variant="text" width={132} height={12} />
             </View>
             <Skeleton variant="rounded" width={88} height={22} borderRadius={999} />
           </View>
-          <Skeleton variant="text" width={132} height={12} style={{ marginTop: 22 }} />
 
           <View style={styles.dotsRow}>
             {Array.from({ length: 7 }).map((_, idx) => (
@@ -126,6 +128,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  streakPillSkeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
   heroCard: {
     borderRadius: 20,
     borderWidth: 1,
@@ -139,7 +147,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: PrimitiveTokens.space['2_5'],
+    marginTop: PrimitiveTokens.space['3_5'],
   },
   ringColSkeleton: {
     alignItems: 'center',

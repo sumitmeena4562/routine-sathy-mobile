@@ -31,6 +31,7 @@ import {
   resolveDayMetrics,
   SathyInsightCard,
   StatsSkeleton,
+  StreakBannerPill,
   StreakHubCard,
 } from '@/components/stats';
 import { useTheme } from '@/hooks/use-theme';
@@ -339,19 +340,10 @@ export default function StatsScreen() {
   const prevDisabled = selectedRange === 'month' ? monthOffset <= -2 : weekOffset <= -2;
   const nextDisabled = selectedRange === 'month' ? monthOffset >= 0 : weekOffset >= 0;
 
-  const periodAvgSuffix =
-    selectedRange === 'month'
-      ? monthData.avgScore !== null
-        ? `${monthData.avgScore} avg score`
-        : 'No logs yet'
-      : weekData.avgScore !== null
-        ? `${weekData.avgScore} avg score`
-        : 'No logs yet';
-
   const periodCenterLabel =
     selectedRange === 'month'
-      ? `${monthData.monthName} ${monthData.year} · ${periodAvgSuffix}`
-      : `${weekData.weekLabel} · ${periodAvgSuffix}`;
+      ? `${monthData.monthName} ${monthData.year}`
+      : weekData.weekLabel;
 
   const insight = useMemo(
     () =>
@@ -620,7 +612,17 @@ export default function StatsScreen() {
               </Pressable>
             </View>
 
-            {/* 2. Main View: Week (Streak + Breakdown) or Month Calendar */}
+            {/* 2. Separate Streak Summary Pill */}
+            <View style={styles.streakPillWrap}>
+              <StreakBannerPill
+                currentStreak={stats?.currentStreak || 0}
+                maxStreak={stats?.maxStreak || 0}
+                avgScore={selectedRange === 'month' ? monthData.avgScore : weekData.avgScore}
+                isEmpty={isEmpty}
+              />
+            </View>
+
+            {/* 3. Main View: Week (Daily Score Rings + Breakdown) or Month Calendar */}
             {selectedRange === 'week' ? (
               <>
                 <StreakHubCard
@@ -784,6 +786,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 5,
     gap: PrimitiveTokens.space[2],
+    marginBottom: PrimitiveTokens.space['2_5'],
+  },
+  streakPillWrap: {
     marginBottom: PrimitiveTokens.space[3],
   },
   periodArrowBtn: {

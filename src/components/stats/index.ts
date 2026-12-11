@@ -13,7 +13,13 @@ export {
   type PeriodInsightResult,
   type RangeType,
 } from './progressUtils';
-export { StreakHubCard, type StreakDayItem, type StreakHubCardProps } from './StreakHubCard';
+export {
+  StreakBannerPill,
+  type StreakBannerPillProps,
+  StreakHubCard,
+  type StreakDayItem,
+  type StreakHubCardProps,
+} from './StreakHubCard';
 export { MetricChartCard, type MetricChartCardProps } from './MetricChartCard';
 export { MonthlyHeatmapCard, type MonthlyHeatmapCardProps } from './MonthlyHeatmapCard';
 export { SathyInsightCard, type SathyInsightCardProps } from './SathyInsightCard';

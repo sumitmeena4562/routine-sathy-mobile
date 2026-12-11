@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { Skeleton, SkeletonCard, SkeletonGroup, SkeletonText } from '@/components/ui';
@@ -12,9 +13,15 @@ import { PrimitiveTokens } from '@/theme/tokens.generated';
  */
 export function StatsSkeleton() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const isSmallPhone = width < 360;
-  const cardPadding = isSmallPhone ? 14 : PrimitiveTokens.space[4];
+  const effectiveWidth = Math.max(260, width - insets.left - insets.right);
+  const isVeryNarrow = effectiveWidth < 340;
+  const isSmallPhone = effectiveWidth < 360;
+  const isTablet = effectiveWidth >= 768;
+  const cardPadding = isTablet ? 20 : isSmallPhone ? 12 : PrimitiveTokens.space[4];
+  const ringSize = isTablet ? 46 : isVeryNarrow ? 31 : isSmallPhone ? 34 : 40;
+  const barWidth = isTablet ? 34 : isVeryNarrow ? 18 : isSmallPhone ? 21 : 26;
 
   const heroGradient: [string, string] = theme.isDark
     ? [PrimitiveTokens.color.forest.heroStart, PrimitiveTokens.color.forest.card]
@@ -23,8 +30,6 @@ export function StatsSkeleton() {
   const heroBorderColor = theme.isDark
     ? PrimitiveTokens.color.forest.heroBorder
     : theme.colors.border;
-
-  const chipBg = theme.isDark ? 'rgba(255, 255, 255, 0.06)' : theme.colors.surfaceAlt;
 
   return (
     <SkeletonGroup>
@@ -49,27 +54,29 @@ export function StatsSkeleton() {
           end={{ x: 1, y: 1 }}
           style={[styles.heroCard, { borderColor: heroBorderColor, padding: cardPadding }]}>
           <View style={styles.heroTopRow}>
-            <Skeleton variant="rounded" width={148} height={36} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Skeleton
+                variant="rounded"
+                width={isSmallPhone ? 38 : 42}
+                height={isSmallPhone ? 38 : 42}
+                borderRadius={isSmallPhone ? 12 : 14}
+              />
+              <View style={{ gap: 6 }}>
+                <Skeleton variant="text" width={118} height={18} />
+                <Skeleton variant="text" width={96} height={12} />
+              </View>
+            </View>
             <Skeleton variant="rounded" width={88} height={26} borderRadius={999} />
           </View>
-          <Skeleton variant="text" width={120} height={13} style={{ marginTop: 8 }} />
-          <Skeleton variant="text" width={132} height={12} style={{ marginTop: 18 }} />
+          <Skeleton variant="text" width={132} height={12} style={{ marginTop: 22 }} />
 
           <View style={styles.dotsRow}>
             {Array.from({ length: 7 }).map((_, idx) => (
               <View key={idx} style={styles.ringColSkeleton}>
-                <Skeleton variant="circle" size={isSmallPhone ? 35 : 41} />
+                <Skeleton variant="circle" size={ringSize} />
                 <Skeleton variant="text" width={24} height={10} style={{ marginTop: 6 }} />
               </View>
             ))}
-          </View>
-
-          <View style={[styles.calloutSkeleton, { backgroundColor: chipBg }]}>
-            <View style={styles.calloutTopSkeleton}>
-              <Skeleton variant="text" width={150} height={14} />
-              <Skeleton variant="text" width={48} height={13} />
-            </View>
-            <Skeleton variant="pill" width="100%" height={8} style={{ marginTop: 10 }} />
           </View>
         </LinearGradient>
 
@@ -84,8 +91,8 @@ export function StatsSkeleton() {
           <View style={styles.barsRow}>
             {[56, 82, 44, 90, 68, 72, 60].map((barH, idx) => (
               <View key={idx} style={styles.barCol}>
-                <Skeleton variant="pill" width={14} height={barH} />
-                <Skeleton variant="text" width={22} height={10} style={{ marginTop: 8 }} />
+                <Skeleton variant="rounded" width={barWidth} height={barH} borderRadius={8} />
+                <Skeleton variant="text" width={24} height={10} style={{ marginTop: 8 }} />
               </View>
             ))}
           </View>
@@ -128,18 +135,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: PrimitiveTokens.space['2_5'],
-    marginBottom: PrimitiveTokens.space[4],
   },
   ringColSkeleton: {
-    alignItems: 'center',
-  },
-  calloutSkeleton: {
-    borderRadius: 16,
-    padding: PrimitiveTokens.space['3_5'],
-  },
-  calloutTopSkeleton: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
   },
   pillsSkeletonRow: {

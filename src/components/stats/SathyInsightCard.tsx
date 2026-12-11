@@ -63,7 +63,10 @@ export function SathyInsightCard({ periodTag, message }: SathyInsightCardProps) 
           <View style={styles.eyebrowRow}>
             <Text style={[styles.eyebrow, { color: eyebrowColor }]}>SATHY NOTICED</Text>
             <View style={[styles.periodPill, { backgroundColor: theme.colors.surfaceAlt }]}>
-              <Text style={[styles.periodTag, { color: theme.colors.textSecondary }]}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={[styles.periodTag, { color: theme.colors.textSecondary }]}>
                 {periodTag}
               </Text>
             </View>
@@ -97,6 +100,7 @@ const styles = StyleSheet.create({
   },
   eyebrowRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: PrimitiveTokens.space[2],
@@ -111,6 +115,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: PrimitiveTokens.radius.full,
+    flexShrink: 1,
   },
   periodTag: {
     fontSize: 10,

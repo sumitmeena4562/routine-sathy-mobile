@@ -9,11 +9,11 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AmbientAtmosphere, Button } from '@/components/ui';
+import { AmbientAtmosphere, Button, getFloatingTabBarMetrics } from '@/components/ui';
 import { ScaledText as Text } from '@/components/ui/Text';
 import {
   buildChartWeekData,
@@ -42,7 +42,6 @@ import { formatLocalDate, formatTime12hr, WEEKDAY_NAMES_SHORT } from '@/utils/da
 import { RoutineData, RoutineStats, UserGoals } from '@/types/routine';
 
 export default function StatsScreen() {
-  const router = useRouter();
   const theme = useTheme();
   const { user } = useAuth();
   const userId = user?._id;
@@ -51,10 +50,13 @@ export default function StatsScreen() {
 
   const isSmallPhone = windowWidth < 360;
   const isCompact = windowHeight < 720 || windowWidth < 380;
+  const isLandscapeShort = windowWidth > windowHeight && windowHeight < 520;
   const isTablet = windowWidth >= 768;
   const isLargeTablet = windowWidth >= 1024;
   const containerMaxWidth = isLargeTablet ? 640 : isTablet ? 560 : 460;
   const horizontalPadding = isTablet ? 32 : isSmallPhone ? 12 : isCompact ? 16 : 20;
+  const tabBarMetrics = getFloatingTabBarMetrics(windowWidth, insets);
+  const scrollBottomPadding = tabBarMetrics.topEdgeFromBottom + (isCompact ? 24 : 32);
 
   // Data State
   const [prevUserId, setPrevUserId] = useState<string | undefined>(userId);
@@ -69,6 +71,7 @@ export default function StatsScreen() {
   const [selectedMetric, setSelectedMetric] = useState<MetricType>('water');
   const [selectedRange, setSelectedRange] = useState<RangeType>('week');
   const [weekOffset, setWeekOffset] = useState<number>(0);
+  const [monthOffset, setMonthOffset] = useState<number>(0);
   const [selectedDayDetail, setSelectedDayDetail] = useState<DayDetailData | null>(null);
 
   // Reset state synchronously during render when authenticated account changes
@@ -78,6 +81,8 @@ export default function StatsScreen() {
     setHistory([]);
     setGoals(null);
     setHasError(false);
+    setWeekOffset(0);
+    setMonthOffset(0);
     setSelectedDayDetail(null);
     setLoading(Boolean(userId));
   }
@@ -174,7 +179,7 @@ export default function StatsScreen() {
 
         const [statsRes, historyRes, goalsRes] = await Promise.allSettled([
           routineService.getRoutineStats(),
-          routineService.getRoutineHistory(1, 45),
+          routineService.getRoutineHistory(1, 95),
           routineService.getUserGoals(),
         ]);
 
@@ -304,11 +309,12 @@ export default function StatsScreen() {
     () =>
       buildMonthData({
         today,
+        monthOffset,
         routinesByDate,
         statsScoresMap,
         goals,
       }),
-    [today, routinesByDate, statsScoresMap, goals]
+    [today, monthOffset, routinesByDate, statsScoresMap, goals]
   );
 
   const isEmpty = (stats?.totalDays || 0) === 0 && history.length === 0;
@@ -316,15 +322,19 @@ export default function StatsScreen() {
 
   const headerTitle =
     selectedRange === 'month'
-      ? monthData.monthName
+      ? monthOffset === 0
+        ? 'This month'
+        : monthOffset === -1
+          ? 'Last month'
+          : monthData.monthName
       : weekOffset === 0
         ? 'This week'
         : weekOffset === -1
           ? 'Last week'
           : weekData.weekLabel;
 
-  const prevDisabled = weekOffset <= -2;
-  const nextDisabled = weekOffset >= 0;
+  const prevDisabled = selectedRange === 'month' ? monthOffset <= -2 : weekOffset <= -2;
+  const nextDisabled = selectedRange === 'month' ? monthOffset >= 0 : weekOffset >= 0;
 
   const periodAvgSuffix =
     selectedRange === 'month'
@@ -337,7 +347,7 @@ export default function StatsScreen() {
 
   const periodCenterLabel =
     selectedRange === 'month'
-      ? `${monthData.monthName} · ${periodAvgSuffix}`
+      ? `${monthData.monthName} ${monthData.year} · ${periodAvgSuffix}`
       : `${weekData.weekLabel} · ${periodAvgSuffix}`;
 
   const insight = useMemo(
@@ -409,7 +419,7 @@ export default function StatsScreen() {
           styles.headerBar,
           {
             backgroundColor: theme.colors.background,
-            paddingTop: insets.top + (Platform.OS === 'android' ? 12 : 8),
+            paddingTop: insets.top + (isLandscapeShort ? 4 : Platform.OS === 'android' ? 12 : 8),
             paddingLeft: insets.left + horizontalPadding,
             paddingRight: insets.right + horizontalPadding,
           },
@@ -431,13 +441,13 @@ export default function StatsScreen() {
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.85}
+              minimumFontScale={0.78}
               style={[
                 styles.title,
                 {
                   color: theme.colors.text,
-                  fontSize: isTablet ? 28 : isSmallPhone ? 24 : 26,
-                  lineHeight: isTablet ? 34 : isSmallPhone ? 30 : 32,
+                  fontSize: isTablet ? 28 : isSmallPhone ? 23 : 26,
+                  lineHeight: isTablet ? 34 : isSmallPhone ? 29 : 32,
                 },
               ]}>
               {headerTitle}
@@ -464,6 +474,7 @@ export default function StatsScreen() {
                     accessibilityLabel={`${label} view`}
                     style={[
                       styles.rangeSegBtn,
+                      { minWidth: isSmallPhone ? 58 : 68 },
                       isActive && [
                         styles.rangeSegBtnActive,
                         {
@@ -507,7 +518,7 @@ export default function StatsScreen() {
           styles.scrollContent,
           {
             maxWidth: containerMaxWidth,
-            paddingBottom: Math.max(insets.bottom + 128, 144),
+            paddingBottom: scrollBottomPadding,
             paddingLeft: insets.left + horizontalPadding,
             paddingRight: insets.right + horizontalPadding,
           },
@@ -556,25 +567,25 @@ export default function StatsScreen() {
                   borderColor: theme.colors.border,
                 },
               ]}>
-              {selectedRange === 'week' ? (
-                <Pressable
-                  onPress={() => setWeekOffset((prev) => Math.max(-2, prev - 1))}
-                  disabled={prevDisabled}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel="Previous week"
-                  accessibilityState={{ disabled: prevDisabled }}
-                  style={({ pressed }) => [
-                    styles.periodArrowBtn,
-                    { backgroundColor: theme.colors.surfaceAlt },
-                    prevDisabled && { opacity: 0.35 },
-                    pressed && !prevDisabled && { opacity: 0.78 },
-                  ]}>
-                  <Ionicons name="chevron-back" size={16} color={theme.colors.text} />
-                </Pressable>
-              ) : (
-                <View style={styles.periodBarSpacer} />
-              )}
+              <Pressable
+                onPress={() =>
+                  selectedRange === 'month'
+                    ? setMonthOffset((prev) => Math.max(-2, prev - 1))
+                    : setWeekOffset((prev) => Math.max(-2, prev - 1))
+                }
+                disabled={prevDisabled}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={selectedRange === 'month' ? 'Previous month' : 'Previous week'}
+                accessibilityState={{ disabled: prevDisabled }}
+                style={({ pressed }) => [
+                  styles.periodArrowBtn,
+                  { backgroundColor: theme.colors.surfaceAlt },
+                  prevDisabled && { opacity: 0.35 },
+                  pressed && !prevDisabled && { opacity: 0.78 },
+                ]}>
+                <Ionicons name="chevron-back" size={16} color={theme.colors.text} />
+              </Pressable>
 
               <Text
                 numberOfLines={1}
@@ -584,25 +595,25 @@ export default function StatsScreen() {
                 {periodCenterLabel}
               </Text>
 
-              {selectedRange === 'week' ? (
-                <Pressable
-                  onPress={() => setWeekOffset((prev) => Math.min(0, prev + 1))}
-                  disabled={nextDisabled}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel="Next week"
-                  accessibilityState={{ disabled: nextDisabled }}
-                  style={({ pressed }) => [
-                    styles.periodArrowBtn,
-                    { backgroundColor: theme.colors.surfaceAlt },
-                    nextDisabled && { opacity: 0.35 },
-                    pressed && !nextDisabled && { opacity: 0.78 },
-                  ]}>
-                  <Ionicons name="chevron-forward" size={16} color={theme.colors.text} />
-                </Pressable>
-              ) : (
-                <View style={styles.periodBarSpacer} />
-              )}
+              <Pressable
+                onPress={() =>
+                  selectedRange === 'month'
+                    ? setMonthOffset((prev) => Math.min(0, prev + 1))
+                    : setWeekOffset((prev) => Math.min(0, prev + 1))
+                }
+                disabled={nextDisabled}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={selectedRange === 'month' ? 'Next month' : 'Next week'}
+                accessibilityState={{ disabled: nextDisabled }}
+                style={({ pressed }) => [
+                  styles.periodArrowBtn,
+                  { backgroundColor: theme.colors.surfaceAlt },
+                  nextDisabled && { opacity: 0.35 },
+                  pressed && !nextDisabled && { opacity: 0.78 },
+                ]}>
+                <Ionicons name="chevron-forward" size={16} color={theme.colors.text} />
+              </Pressable>
             </View>
 
             {/* 2. Main View: Week (Streak + 7-Day Score Rings Hero + Breakdown) or Month Heatmap */}
@@ -614,10 +625,7 @@ export default function StatsScreen() {
                   todayScore={todayScore}
                   weekDays={weekData.days}
                   weekOffset={weekOffset}
-                  weekLabel={weekData.weekLabel}
                   onSelectDay={handleOpenDayModal}
-                  onAddWaterPress={() => router.navigate('/(tabs)/today')}
-                  onStartStudyPress={() => router.navigate('/(tabs)/today')}
                   isEmpty={isEmpty}
                 />
 
@@ -635,6 +643,10 @@ export default function StatsScreen() {
                 monthName={monthData.monthName}
                 days={monthData.days}
                 firstDayOffset={monthData.firstDayOffset}
+                loggedDaysCount={monthData.loggedDaysCount}
+                streakDaysCount={monthData.streakDaysCount}
+                elapsedDaysCount={monthData.elapsedDaysCount}
+                bestScore={monthData.bestDay?.score ?? 0}
                 onSelectDay={handleOpenHeatmapDayModal}
               />
             )}
@@ -740,10 +752,6 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  periodBarSpacer: {
-    width: 36,
-    height: 36,
   },
   periodCenterText: {
     flex: 1,

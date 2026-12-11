@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,10 +19,7 @@ export interface StreakHubCardProps {
   todayScore: number;
   weekDays: ChartDayItem[];
   weekOffset: number;
-  weekLabel: string;
   onSelectDay: (day: ChartDayItem) => void;
-  onAddWaterPress?: () => void;
-  onStartStudyPress?: () => void;
   isEmpty?: boolean;
 }
 
@@ -31,21 +29,21 @@ export function StreakHubCard({
   todayScore,
   weekDays,
   weekOffset,
-  weekLabel,
   onSelectDay,
-  onAddWaterPress,
-  onStartStudyPress,
   isEmpty = false,
 }: StreakHubCardProps) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const isSmallPhone = width < 360;
-  const isTablet = width >= 768;
+  const effectiveWidth = Math.max(260, width - insets.left - insets.right);
+  const isVeryNarrow = effectiveWidth < 340;
+  const isSmallPhone = effectiveWidth < 360;
+  const isTablet = effectiveWidth >= 768;
 
   const isCurrentWeek = weekOffset === 0;
-  const ringSize = isTablet ? 46 : isSmallPhone ? 35 : 41;
+  const ringSize = isTablet ? 46 : isVeryNarrow ? 31 : isSmallPhone ? 34 : 40;
   const strokeWidth = 3;
-  const radius = (ringSize - strokeWidth * 2) / 2;
+  const radius = (ringSize - strokeWidth - 1) / 2;
   const circumference = 2 * Math.PI * radius;
 
   const gradientColors: [string, string] = theme.isDark
@@ -56,11 +54,6 @@ export function StreakHubCard({
     ? PrimitiveTokens.color.forest.heroBorder
     : theme.colors.border;
 
-  const innerCardBg = theme.isDark ? 'rgba(7, 20, 15, 0.44)' : theme.colors.surfaceAlt;
-  const innerBorder = theme.isDark ? 'rgba(91, 219, 139, 0.14)' : theme.colors.borderSubtle;
-  const actionBtnBg = theme.isDark ? 'rgba(255, 255, 255, 0.05)' : theme.colors.surface;
-  const actionBtnBorder = theme.isDark ? 'rgba(207, 227, 214, 0.16)' : theme.colors.border;
-
   const amberColor = theme.isDark
     ? PrimitiveTokens.color.amber[400]
     : PrimitiveTokens.color.amber[600];
@@ -70,6 +63,9 @@ export function StreakHubCard({
   const emeraldColor = theme.isDark
     ? theme.colors.success
     : PrimitiveTokens.color.fern[600];
+  const dividerColor = theme.isDark
+    ? 'rgba(91, 219, 139, 0.14)'
+    : theme.colors.borderSubtle;
 
   const isAtRisk = isCurrentWeek && !isEmpty && currentStreak > 0 && todayScore < 60;
   const isStreakSafe = isCurrentWeek && !isEmpty && todayScore >= 60;
@@ -104,31 +100,22 @@ export function StreakHubCard({
             border: theme.colors.borderSubtle,
           };
 
-  const streakUnit = currentStreak === 1 ? 'day streak' : 'days streak';
+  const displayedStreak = isEmpty ? 0 : currentStreak;
+  const streakUnit = displayedStreak === 1 ? 'day streak' : 'days streak';
   const bestStreakCount = isEmpty ? 0 : maxStreak;
-  const ptsRemaining = Math.max(0, 60 - todayScore);
-  const streakDaysInWeek = weekDays.filter((d) => d.score >= 60).length;
-  const progressRatio = !isCurrentWeek
-    ? streakDaysInWeek / Math.max(weekDays.length, 1)
-    : todayScore >= 60
-      ? Math.min(1, todayScore / 100)
-      : Math.max(0, Math.min(1, todayScore / 60));
-
-  const calloutTitle = !isCurrentWeek
-    ? `Viewing ${weekLabel}`
-    : todayScore >= 100
-      ? 'Perfect day complete!'
-      : todayScore >= 60
-        ? 'Streak safe for today'
-        : currentStreak > 0
-          ? `${ptsRemaining} pts to keep your streak`
-          : `${ptsRemaining} pts to start a streak`;
-
-  const calloutCounter = !isCurrentWeek
-    ? `${streakDaysInWeek}/7 streak days`
-    : todayScore >= 60
-      ? `${todayScore} / 100`
-      : `${todayScore} / 60`;
+  const hasFlameGlow = displayedStreak > 0 || !isEmpty;
+  const flameBadgeBg = hasFlameGlow
+    ? theme.isDark
+      ? 'rgba(251, 191, 36, 0.14)'
+      : PrimitiveTokens.color.amber[100]
+    : theme.isDark
+      ? 'rgba(255, 255, 255, 0.06)'
+      : theme.colors.surfaceAlt;
+  const flameBadgeBorder = hasFlameGlow
+    ? theme.isDark
+      ? 'rgba(251, 191, 36, 0.28)'
+      : PrimitiveTokens.color.amber[300]
+    : theme.colors.borderSubtle;
 
   return (
     <LinearGradient
@@ -145,31 +132,53 @@ export function StreakHubCard({
       {/* Hero Streak Header */}
       <View style={styles.streakTopRow}>
         <View style={styles.streakLeftRow}>
-          <Ionicons
-            name="flame"
-            size={isSmallPhone ? 22 : 26}
-            color={
-              currentStreak > 0 || !isEmpty
-                ? amberColor
-                : theme.colors.textMuted
-            }
-          />
-          <View style={styles.streakNumberRow}>
+          <View
+            style={[
+              styles.flameBadge,
+              {
+                width: isSmallPhone ? 38 : 42,
+                height: isSmallPhone ? 38 : 42,
+                borderRadius: isSmallPhone ? 12 : 14,
+                backgroundColor: flameBadgeBg,
+                borderColor: flameBadgeBorder,
+              },
+            ]}>
+            <Ionicons
+              name="flame"
+              size={isSmallPhone ? 18 : 20}
+              color={hasFlameGlow ? amberColor : theme.colors.textMuted}
+            />
+          </View>
+
+          <View style={styles.streakTextCol}>
             <Text
               style={[
-                styles.bigNumber,
-                styles.tabular,
+                styles.unitText,
                 {
                   color: theme.colors.text,
-                  fontSize: isTablet ? 40 : isSmallPhone ? 32 : 36,
-                  lineHeight: isTablet ? 44 : isSmallPhone ? 36 : 40,
+                  fontSize: isTablet ? 20 : isSmallPhone ? 16 : 18,
+                  lineHeight: isTablet ? 28 : isSmallPhone ? 24 : 26,
                 },
               ]}
-              numberOfLines={1}>
-              {isEmpty ? 0 : currentStreak}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}>
+              <Text
+                style={[
+                  styles.bigNumber,
+                  {
+                    color: theme.colors.text,
+                    fontSize: isTablet ? 26 : isSmallPhone ? 21 : 23,
+                  },
+                ]}>
+                {displayedStreak}
+              </Text>
+              {` ${streakUnit}`}
             </Text>
-            <Text style={[styles.unitText, { color: theme.colors.text }]}>
-              {streakUnit}
+            <Text
+              style={[styles.bestStreakText, { color: theme.colors.textSecondary }]}
+              numberOfLines={1}>
+              Best streak: {bestStreakCount} {bestStreakCount === 1 ? 'day' : 'days'}
             </Text>
           </View>
         </View>
@@ -179,15 +188,16 @@ export function StreakHubCard({
             styles.statusPill,
             { backgroundColor: statusBadge.bg, borderColor: statusBadge.border },
           ]}>
-          <Text style={[styles.statusPillText, { color: statusBadge.color }]}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.statusPillText, { color: statusBadge.color }]}>
             {statusBadge.label}
           </Text>
         </View>
       </View>
 
-      <Text style={[styles.bestStreakText, { color: theme.colors.textSecondary }]}>
-        Best streak: {bestStreakCount} {bestStreakCount === 1 ? 'day' : 'days'}
-      </Text>
+      <View style={[styles.divider, { backgroundColor: dividerColor }]} />
 
       {/* 7-Day Daily Score Rings */}
       <Text style={[styles.ringsCaption, { color: theme.colors.textSecondary }]}>
@@ -200,17 +210,25 @@ export function StreakHubCard({
           const isGoalMet = day.score >= 60;
           const fillRatio = Math.max(0, Math.min(1, day.score / 100));
           const strokeDashoffset = circumference * (1 - fillRatio);
-          const ringColor = isGoalMet
-            ? theme.colors.success
-            : amberColor;
+          const ringColor = isGoalMet ? theme.colors.success : amberColor;
           const trackColor = theme.isDark
-            ? 'rgba(207, 227, 214, 0.16)'
+            ? 'rgba(207, 227, 214, 0.18)'
             : PrimitiveTokens.color.neutral[300];
           const emptyDashColor = day.isToday
             ? amberColor
             : theme.isDark
               ? 'rgba(207, 227, 214, 0.28)'
               : PrimitiveTokens.color.neutral[400];
+          const todayInnerFill = day.isToday
+            ? isGoalMet
+              ? theme.isDark
+                ? 'rgba(91, 219, 139, 0.12)'
+                : 'rgba(22, 163, 74, 0.08)'
+              : theme.isDark
+                ? 'rgba(251, 191, 36, 0.12)'
+                : 'rgba(217, 119, 6, 0.08)'
+            : 'none';
+          const todayAccentColor = isGoalMet ? emeraldColor : amberTextColor;
 
           return (
             <Pressable
@@ -227,15 +245,8 @@ export function StreakHubCard({
                 style={[
                   styles.ringWrap,
                   {
-                    width: ringSize + 4,
-                    height: ringSize + 4,
-                    borderRadius: (ringSize + 4) / 2,
-                    borderWidth: day.isToday ? 1.5 : 0,
-                    borderColor: day.isToday
-                      ? isGoalMet
-                        ? theme.colors.success
-                        : amberColor
-                      : 'transparent',
+                    width: ringSize,
+                    height: ringSize,
                   },
                 ]}>
                 <Svg width={ringSize} height={ringSize} viewBox={`0 0 ${ringSize} ${ringSize}`}>
@@ -245,7 +256,7 @@ export function StreakHubCard({
                         cx={ringSize / 2}
                         cy={ringSize / 2}
                         r={radius}
-                        fill="none"
+                        fill={todayInnerFill}
                         stroke={trackColor}
                         strokeWidth={strokeWidth}
                       />
@@ -268,7 +279,7 @@ export function StreakHubCard({
                       cx={ringSize / 2}
                       cy={ringSize / 2}
                       r={radius}
-                      fill="none"
+                      fill={todayInnerFill}
                       stroke={emptyDashColor}
                       strokeWidth={1.5}
                       strokeDasharray="3 3"
@@ -278,127 +289,57 @@ export function StreakHubCard({
 
                 {hasScore ? (
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    maxFontSizeMultiplier={1.1}
                     style={[
                       styles.ringScoreText,
                       styles.tabular,
                       {
                         color: theme.colors.text,
-                        fontSize: isSmallPhone ? 11 : 12.5,
+                        fontSize: isVeryNarrow ? 9.5 : isSmallPhone ? 10.5 : 12,
                       },
-                    ]}
-                    numberOfLines={1}>
+                    ]}>
                     {day.score}
                   </Text>
                 ) : null}
               </View>
 
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
-                style={[
-                  styles.ringDayLabel,
-                  {
-                    fontSize: isSmallPhone ? 10.5 : 11.5,
-                    color: day.isToday
-                      ? isGoalMet
-                        ? emeraldColor
-                        : amberTextColor
-                      : theme.colors.textSecondary,
-                    fontFamily: day.isToday
-                      ? PrimitiveTokens.font.family.extrabold
-                      : PrimitiveTokens.font.family.medium,
-                  },
-                ]}>
-                {day.dayName}
-              </Text>
+              <View style={styles.dayLabelWrap}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  maxFontSizeMultiplier={1.15}
+                  style={[
+                    styles.ringDayLabel,
+                    {
+                      fontSize: isVeryNarrow ? 10 : isSmallPhone ? 10.5 : 11.5,
+                      color: day.isToday
+                        ? todayAccentColor
+                        : theme.colors.textSecondary,
+                      fontFamily: day.isToday
+                        ? PrimitiveTokens.font.family.extrabold
+                        : PrimitiveTokens.font.family.medium,
+                    },
+                  ]}>
+                  {day.dayName}
+                </Text>
+                <View
+                  style={[
+                    styles.todayDot,
+                    {
+                      backgroundColor: day.isToday
+                        ? todayAccentColor
+                        : 'transparent',
+                    },
+                  ]}
+                />
+              </View>
             </Pressable>
           );
         })}
-      </View>
-
-      {/* Actionable Streak Progress Callout */}
-      <View
-        style={[
-          styles.calloutBox,
-          { backgroundColor: innerCardBg, borderColor: innerBorder },
-        ]}>
-        <View style={styles.calloutTopRow}>
-          <Text
-            style={[styles.calloutTitle, { color: theme.colors.text }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}>
-            {calloutTitle}
-          </Text>
-          <Text style={[styles.calloutCount, styles.tabular, { color: theme.colors.textSecondary }]}>
-            {calloutCounter}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.progressTrack,
-            {
-              backgroundColor: theme.isDark
-                ? 'rgba(207, 227, 214, 0.14)'
-                : PrimitiveTokens.color.neutral[200],
-            },
-          ]}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${Math.round(progressRatio * 100)}%`,
-                minWidth: (isCurrentWeek ? todayScore : streakDaysInWeek) > 0 ? 8 : 0,
-                backgroundColor:
-                  !isCurrentWeek || todayScore >= 60 ? theme.colors.success : amberColor,
-              },
-            ]}
-          />
-        </View>
-
-        {isCurrentWeek && todayScore < 60 && onAddWaterPress && onStartStudyPress ? (
-          <View style={styles.quickActionsRow}>
-            <Pressable
-              onPress={onAddWaterPress}
-              accessibilityRole="button"
-              accessibilityLabel="Add water on Today screen"
-              style={({ pressed }) => [
-                styles.quickActionBtn,
-                { backgroundColor: actionBtnBg, borderColor: actionBtnBorder },
-                pressed && { opacity: 0.78 },
-              ]}>
-              <Ionicons
-                name="water"
-                size={15}
-                color={
-                  theme.isDark
-                    ? PrimitiveTokens.color.sky[400]
-                    : PrimitiveTokens.color.sky[600]
-                }
-              />
-              <Text style={[styles.quickActionText, { color: theme.colors.text }]}>
-                Add water
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={onStartStudyPress}
-              accessibilityRole="button"
-              accessibilityLabel="Start study on Today screen"
-              style={({ pressed }) => [
-                styles.quickActionBtn,
-                { backgroundColor: actionBtnBg, borderColor: actionBtnBorder },
-                pressed && { opacity: 0.78 },
-              ]}>
-              <Ionicons name="book" size={15} color={theme.colors.success} />
-              <Text style={[styles.quickActionText, { color: theme.colors.text }]}>
-                Start study
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
       </View>
     </LinearGradient>
   );
@@ -418,55 +359,76 @@ const styles = StyleSheet.create({
   streakLeftRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: PrimitiveTokens.space[2],
-    flexShrink: 1,
+    gap: PrimitiveTokens.space[3],
+    flex: 1,
+    minWidth: 0,
   },
-  streakNumberRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
+  flameBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  streakTextCol: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
   },
   bigNumber: {
     fontFamily: PrimitiveTokens.font.family.extrabold,
-    letterSpacing: -1,
+    letterSpacing: -0.4,
     includeFontPadding: false,
   },
   unitText: {
-    fontSize: 16,
-    fontFamily: PrimitiveTokens.font.family.semibold,
-    letterSpacing: -0.2,
+    fontFamily: PrimitiveTokens.font.family.bold,
+    letterSpacing: -0.3,
   },
   statusPill: {
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: PrimitiveTokens.radius.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   statusPillText: {
     fontSize: 11.5,
     fontFamily: PrimitiveTokens.font.family.bold,
   },
   bestStreakText: {
-    fontSize: 13.5,
+    fontSize: 12.5,
+    lineHeight: 17,
     fontFamily: PrimitiveTokens.font.family.medium,
-    marginTop: 6,
+    marginTop: 2,
+  },
+  divider: {
+    height: 1,
+    marginTop: PrimitiveTokens.space['3_5'],
+    marginBottom: PrimitiveTokens.space[3],
   },
   ringsCaption: {
     fontSize: 12,
     fontFamily: PrimitiveTokens.font.family.medium,
-    marginTop: PrimitiveTokens.space[4],
     marginBottom: PrimitiveTokens.space['2_5'],
   },
   ringsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: PrimitiveTokens.space[4],
   },
   ringCol: {
     flex: 1,
     alignItems: 'center',
     gap: 6,
+    paddingTop: 2,
+  },
+  dayLabelWrap: {
+    alignItems: 'center',
+    gap: 3,
+  },
+  todayDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
   },
   ringWrap: {
     position: 'relative',
@@ -481,56 +443,6 @@ const styles = StyleSheet.create({
   ringDayLabel: {
     fontSize: 11.5,
     lineHeight: 15,
-  },
-  calloutBox: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: PrimitiveTokens.space['3_5'],
-  },
-  calloutTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: PrimitiveTokens.space[2],
-    marginBottom: PrimitiveTokens.space['2_5'],
-  },
-  calloutTitle: {
-    flex: 1,
-    fontSize: 14,
-    fontFamily: PrimitiveTokens.font.family.bold,
-  },
-  calloutCount: {
-    fontSize: 13,
-    fontFamily: PrimitiveTokens.font.family.semibold,
-  },
-  progressTrack: {
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  quickActionsRow: {
-    flexDirection: 'row',
-    gap: PrimitiveTokens.space['2_5'],
-    marginTop: PrimitiveTokens.space[3],
-  },
-  quickActionBtn: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: PrimitiveTokens.space[2],
-  },
-  quickActionText: {
-    fontSize: 13.5,
-    fontFamily: PrimitiveTokens.font.family.bold,
   },
   tabular: {
     fontVariant: ['tabular-nums'],

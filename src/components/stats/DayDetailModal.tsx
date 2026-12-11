@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -39,8 +40,10 @@ export interface DayDetailModalProps {
 export function DayDetailModal({ visible, onClose, data }: DayDetailModalProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const isTablet = width >= 768;
+  const { width, height } = useWindowDimensions();
+  const availableWidth = Math.max(260, width - insets.left - insets.right);
+  const isSmallPhone = availableWidth < 360;
+  const isTablet = availableWidth >= 768;
 
   if (!data) return null;
 
@@ -121,10 +124,13 @@ export function DayDetailModal({ visible, onClose, data }: DayDetailModalProps) 
             {
               backgroundColor: theme.colors.background,
               borderColor: theme.colors.border,
-              maxWidth: isTablet ? 480 : undefined,
-              paddingBottom: Math.max(insets.bottom + 12, PrimitiveTokens.space[6]),
-              paddingLeft: Math.max(insets.left, PrimitiveTokens.space[5]),
-              paddingRight: Math.max(insets.right, PrimitiveTokens.space[5]),
+              maxWidth: isTablet ? 480 : 440,
+              maxHeight: Math.round(height * 0.9),
+              borderLeftWidth: isTablet || availableWidth > 440 ? 1 : 0,
+              borderRightWidth: isTablet || availableWidth > 440 ? 1 : 0,
+              paddingBottom: Math.max(insets.bottom + 12, PrimitiveTokens.space[5]),
+              paddingLeft: Math.max(insets.left, isSmallPhone ? PrimitiveTokens.space[4] : PrimitiveTokens.space[5]),
+              paddingRight: Math.max(insets.right, isSmallPhone ? PrimitiveTokens.space[4] : PrimitiveTokens.space[5]),
             },
           ]}>
           {/* Drag Handle */}
@@ -132,102 +138,108 @@ export function DayDetailModal({ visible, onClose, data }: DayDetailModalProps) 
             <View style={[styles.handle, { backgroundColor: theme.colors.border }]} />
           </View>
 
-          {/* Header Row (Matches WakePickerModal) */}
-          <View style={styles.sheetHeader}>
-            <IconButton
-              onPress={onClose}
-              variant="outline"
-              size="md"
-              shape="circle"
-              haptic={false}
-              style={{
-                width: 40,
-                height: 40,
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              }}
-              accessibilityLabel="Close day details"
-              icon={<Ionicons name="close" size={18} color={theme.colors.text} />}
-            />
+          <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+            {/* Header Row (Matches WakePickerModal) */}
+            <View style={styles.sheetHeader}>
+              <IconButton
+                onPress={onClose}
+                variant="outline"
+                size="md"
+                shape="circle"
+                haptic={false}
+                style={{
+                  width: 44,
+                  height: 44,
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                }}
+                accessibilityLabel="Close day details"
+                icon={<Ionicons name="close" size={18} color={theme.colors.text} />}
+              />
 
-            <View style={styles.headerCenter}>
-              <Text style={[styles.sheetTitle, { color: theme.colors.text }]} numberOfLines={1}>
-                Daily breakdown
-              </Text>
-              <Text style={[styles.sheetEyebrow, { color: theme.colors.textMuted }]}>
-                {data.dateStr.toUpperCase()}
-              </Text>
+              <View style={styles.headerCenter}>
+                <Text style={[styles.sheetTitle, { color: theme.colors.text }]} numberOfLines={1}>
+                  Daily breakdown
+                </Text>
+                <Text style={[styles.sheetEyebrow, { color: theme.colors.textMuted }]}>
+                  {data.dateStr.toUpperCase()}
+                </Text>
+              </View>
+
+              <View style={styles.headerSpacer} />
             </View>
 
-            <View style={styles.headerSpacer} />
-          </View>
-
-          {/* Score Hero Row */}
-          <View style={styles.scoreRow}>
-            <Text style={[styles.bigScore, styles.tabular, { color: theme.colors.text }]}>
-              {data.score}
-              <Text style={[styles.scoreMax, { color: theme.colors.textMuted }]}> / 100</Text>
-            </Text>
-            <View style={[styles.statusBadge, { backgroundColor: scoreBadge.bg }]}>
-              <Text style={[styles.statusBadgeText, { color: scoreBadge.color }]}>
-                {scoreBadge.label}
+            {/* Score Hero Row */}
+            <View style={styles.scoreRow}>
+              <Text style={[styles.bigScore, styles.tabular, { color: theme.colors.text }]}>
+                {data.score}
+                <Text style={[styles.scoreMax, { color: theme.colors.textMuted }]}> / 100</Text>
               </Text>
+              <View style={[styles.statusBadge, { backgroundColor: scoreBadge.bg }]}>
+                <Text style={[styles.statusBadgeText, { color: scoreBadge.color }]}>
+                  {scoreBadge.label}
+                </Text>
+              </View>
             </View>
-          </View>
 
-          {/* Breakdown Surface Card */}
-          <View
-            style={[
-              styles.breakdownCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}>
-            {rows.map((row, idx) => {
-              const isLast = idx === rows.length - 1;
-              return (
-                <View
-                  key={row.key}
-                  style={[
-                    styles.detailRow,
-                    !isLast && {
-                      borderBottomWidth: 1,
-                      borderBottomColor: theme.colors.borderSubtle,
-                    },
-                  ]}>
-                  <View style={styles.metricLabelRow}>
-                    <View style={[styles.iconTile, { backgroundColor: row.tileBg }]}>
-                      <Ionicons name={row.icon} size={18} color={row.iconColor} />
+            {/* Breakdown Surface Card */}
+            <View
+              style={[
+                styles.breakdownCard,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                },
+              ]}>
+              {rows.map((row, idx) => {
+                const isLast = idx === rows.length - 1;
+                return (
+                  <View
+                    key={row.key}
+                    style={[
+                      styles.detailRow,
+                      !isLast && {
+                        borderBottomWidth: 1,
+                        borderBottomColor: theme.colors.borderSubtle,
+                      },
+                    ]}>
+                    <View style={styles.metricLabelRow}>
+                      <View style={[styles.iconTile, { backgroundColor: row.tileBg }]}>
+                        <Ionicons name={row.icon} size={18} color={row.iconColor} />
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                        style={[styles.metricLabel, { color: theme.colors.text }]}>
+                        {row.label}
+                      </Text>
                     </View>
-                    <Text style={[styles.metricLabel, { color: theme.colors.text }]}>
-                      {row.label}
-                    </Text>
-                  </View>
 
-                  <View style={styles.metricRightCol}>
-                    <Text style={[styles.metricValue, styles.tabular, { color: theme.colors.text }]}>
-                      {row.value}
-                    </Text>
-                    <Text style={[styles.metricPts, styles.tabular, { color: theme.colors.textMuted }]}>
-                      {row.pts}
-                    </Text>
+                    <View style={styles.metricRightCol}>
+                      <Text style={[styles.metricValue, styles.tabular, { color: theme.colors.text }]}>
+                        {row.value}
+                      </Text>
+                      <Text style={[styles.metricPts, styles.tabular, { color: theme.colors.textMuted }]}>
+                        {row.pts}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
 
-          <Button
-            title="Close"
-            onPress={onClose}
-            variant="primary"
-            size="lg"
-            fullWidth
-            haptic={false}
-            style={styles.closeBtn}
-            accessibilityLabel="Close day details"
-          />
+            <Button
+              title="Close"
+              onPress={onClose}
+              variant="primary"
+              size="lg"
+              fullWidth
+              haptic={false}
+              style={styles.closeBtn}
+              accessibilityLabel="Close day details"
+            />
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -273,7 +285,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerSpacer: {
-    width: 40,
+    width: 44,
   },
   sheetTitle: {
     fontSize: 17,

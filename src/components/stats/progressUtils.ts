@@ -234,17 +234,19 @@ export function buildChartWeekData(params: {
 
 export function buildMonthData(params: {
   today: Date;
+  monthOffset?: number;
   routinesByDate: Map<string, RoutineData>;
   statsScoresMap: Map<string, number>;
   goals?: UserGoals | null;
 }) {
-  const { today, routinesByDate, statsScoresMap, goals } = params;
+  const { today, monthOffset = 0, routinesByDate, statsScoresMap, goals } = params;
   const safeGoals = sanitizeGoals(goals);
   const todayStr = formatLocalDate(today);
 
-  const year = today.getFullYear();
-  const month = today.getMonth();
-  const monthName = today.toLocaleString('en-US', { month: 'long' });
+  const monthAnchor = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
+  const year = monthAnchor.getFullYear();
+  const month = monthAnchor.getMonth();
+  const monthName = monthAnchor.toLocaleString('en-US', { month: 'long' });
   const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDayOffset = new Date(year, month, 1).getDay();
 
@@ -266,6 +268,10 @@ export function buildMonthData(params: {
   }
 
   const { avgScore, bestDay } = computeAvgAndBest(resolvedDays);
+  const loggedDaysCount = days.filter((d) => d.hasData && d.score > 0).length;
+  const streakDaysCount = days.filter((d) => d.score >= 60).length;
+  const perfectDaysCount = days.filter((d) => d.score >= 100).length;
+  const elapsedDaysCount = days.filter((d) => !d.isFuture).length;
 
   return {
     year,
@@ -277,6 +283,10 @@ export function buildMonthData(params: {
     resolvedDays,
     avgScore,
     bestDay,
+    loggedDaysCount,
+    streakDaysCount,
+    perfectDaysCount,
+    elapsedDaysCount,
   };
 }
 

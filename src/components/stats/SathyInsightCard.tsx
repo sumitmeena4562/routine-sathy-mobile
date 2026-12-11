@@ -16,6 +16,7 @@ export function SathyInsightCard({ periodTag, message }: SathyInsightCardProps) 
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const isSmallPhone = width < 360;
+  const isTablet = width >= 768;
 
   const avatarBg = theme.isDark
     ? 'rgba(91, 219, 139, 0.15)'
@@ -33,7 +34,7 @@ export function SathyInsightCard({ periodTag, message }: SathyInsightCardProps) 
   return (
     <Card
       shadow="none"
-      padding={isSmallPhone ? 14 : PrimitiveTokens.space[4]}
+      padding={isTablet ? 20 : isSmallPhone ? 14 : PrimitiveTokens.space[4]}
       radius={20}
       style={[
         styles.card,
@@ -51,19 +52,22 @@ export function SathyInsightCard({ periodTag, message }: SathyInsightCardProps) 
             styles.avatarCircle,
             {
               backgroundColor: avatarBg,
-              width: isSmallPhone ? 36 : 40,
-              height: isSmallPhone ? 36 : 40,
-              borderRadius: isSmallPhone ? 12 : 14,
+              width: isSmallPhone ? 40 : 44,
+              height: isSmallPhone ? 40 : 44,
+              borderRadius: 14,
             },
           ]}>
-          <Ionicons name="sparkles" size={isSmallPhone ? 17 : 19} color={iconColor} />
+          <Ionicons name="sparkles" size={isSmallPhone ? 18 : 20} color={iconColor} />
         </View>
 
         <View style={styles.contentCol}>
           <View style={styles.eyebrowRow}>
             <Text style={[styles.eyebrow, { color: eyebrowColor }]}>SATHY NOTICED</Text>
             <View style={[styles.periodPill, { backgroundColor: theme.colors.surfaceAlt }]}>
-              <Text style={[styles.periodTag, { color: theme.colors.textSecondary }]}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={[styles.periodTag, { color: theme.colors.textSecondary }]}>
                 {periodTag}
               </Text>
             </View>
@@ -97,6 +101,7 @@ const styles = StyleSheet.create({
   },
   eyebrowRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: PrimitiveTokens.space[2],
@@ -111,6 +116,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: PrimitiveTokens.radius.full,
+    flexShrink: 1,
   },
   periodTag: {
     fontSize: 10,

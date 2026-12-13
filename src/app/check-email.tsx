@@ -1,7 +1,6 @@
 import React, { useCallback } from 'react';
 import {
   Linking,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -12,10 +11,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 
 import { AmbientAtmosphere, Button } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
+import { triggerHaptic as fireHaptic } from '@/utils/haptics';
 
 export default function CheckEmailScreen() {
   const router = useRouter();
@@ -32,9 +31,7 @@ export default function CheckEmailScreen() {
   const horizontalPadding = isTablet ? 32 : isCompact ? 20 : 24;
 
   const triggerHaptic = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
+    fireHaptic('light');
   }, []);
 
   const handleOpenEmailApp = useCallback(() => {

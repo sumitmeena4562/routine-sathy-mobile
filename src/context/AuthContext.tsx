@@ -11,11 +11,13 @@ import { router } from 'expo-router';
 import { authService } from '@/services/auth';
 import { authEvents } from '@/services/api';
 import { alarmScheduler } from '@/services/alarmScheduler';
+import { hydrateSensoryPreferences, resetSensoryPreferences } from '@/utils/sensory';
 import {
   AuthResponse,
   LoginCredentials,
   RegisterCredentials,
   User,
+  UserSettings,
 } from '@/types/auth';
 
 interface AuthContextType {
@@ -27,6 +29,7 @@ interface AuthContextType {
   register: (credentials: RegisterCredentials) => Promise<AuthResponse>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<User | null>;
+  mergeLocalUserSettings: (settings: Partial<UserSettings>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -78,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           // 1. Immediately restore local session so UI unblocks in ~15ms without network waiting
           activeSessionRef.current = { userId: initialUserId, token: initialToken };
+          void hydrateSensoryPreferences(initialUserId);
           setToken(savedToken);
           setUser(savedUser);
           setIsLoading(false);
@@ -106,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 activeSessionRef.current.token === initialToken
               ) {
                 activeSessionRef.current = null;
+                resetSensoryPreferences();
                 await authService.clearSession().catch(() => {});
                 setToken(null);
                 setUser(null);
@@ -138,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = authEvents.onSessionExpired(() => {
       activeSessionRef.current = null;
+      resetSensoryPreferences();
       setToken(null);
       setUser(null);
       try {
@@ -154,6 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return authService.onAccountDeleted((deletedUserId) => {
       if (activeSessionRef.current?.userId === deletedUserId) {
         activeSessionRef.current = null;
+        resetSensoryPreferences();
         setToken(null);
         setUser(null);
       }
@@ -163,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (credentials: LoginCredentials): Promise<AuthResponse> => {
     const data = await authService.login(credentials);
     activeSessionRef.current = { userId: data._id, token: data.token };
+    void hydrateSensoryPreferences(data._id);
     setToken(data.token);
     setUser({
       _id: data._id,
@@ -170,12 +178,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: data.email,
       role: data.role,
     });
+    // Hydrate full profile settings (/auth/me) in background so toggles reflect server state immediately
+    authService
+      .getCurrentUser()
+      .then((freshUser) => {
+        if (
+          activeSessionRef.current &&
+          activeSessionRef.current.userId === data._id &&
+          activeSessionRef.current.token === data.token
+        ) {
+          setUser((prev) => (areUsersEqual(prev, freshUser) ? prev : freshUser));
+        }
+      })
+      .catch(() => {});
     return data;
   }, []);
 
   const register = useCallback(async (credentials: RegisterCredentials): Promise<AuthResponse> => {
     const data = await authService.register(credentials);
     activeSessionRef.current = { userId: data._id, token: data.token };
+    void hydrateSensoryPreferences(data._id);
     setToken(data.token);
     setUser({
       _id: data._id,
@@ -183,11 +205,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: data.email,
       role: data.role,
     });
+    authService
+      .getCurrentUser()
+      .then((freshUser) => {
+        if (
+          activeSessionRef.current &&
+          activeSessionRef.current.userId === data._id &&
+          activeSessionRef.current.token === data.token
+        ) {
+          setUser((prev) => (areUsersEqual(prev, freshUser) ? prev : freshUser));
+        }
+      })
+      .catch(() => {});
     return data;
   }, []);
 
   const logout = useCallback(async () => {
     activeSessionRef.current = null;
+    resetSensoryPreferences();
     await authService.clearSession();
     await alarmScheduler.cancelScheduledAlarms().catch(() => {});
     setToken(null);
@@ -208,6 +243,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [logout]);
 
+  const mergeLocalUserSettings = useCallback((settings: Partial<UserSettings>) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const activeId = activeSessionRef.current?.userId;
+      if (activeId && prev._id !== activeId) return prev;
+      return {
+        ...prev,
+        settings: {
+          ...(prev.settings ?? {}),
+          ...settings,
+        },
+      };
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -219,6 +269,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         logout,
         refreshUser,
+        mergeLocalUserSettings,
       }}>
       {children}
     </AuthContext.Provider>

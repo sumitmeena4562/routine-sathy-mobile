@@ -10,9 +10,9 @@ import {
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Haptics from 'expo-haptics';
 
 import { useTheme } from '@/hooks/use-theme';
+import { triggerHaptic } from '@/utils/haptics';
 
 export type GlassCardVariant = 'default' | 'heavy' | 'subtle';
 
@@ -45,9 +45,7 @@ export function GlassCard({
 
   const handlePress = (e: GestureResponderEvent) => {
     if (onPress) {
-      if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      }
+      triggerHaptic('light');
       onPress(e);
     }
   };

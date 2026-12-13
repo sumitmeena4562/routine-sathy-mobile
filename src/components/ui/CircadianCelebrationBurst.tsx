@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  Platform,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -18,13 +17,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 
 import { useTheme } from '@/hooks/use-theme';
 import {
   PrimitiveTokens,
   TypographyScale,
 } from '@/theme/tokens.generated';
+import { triggerHaptic } from '@/utils/haptics';
+import { playCompletionSound } from '@/utils/sensory';
 
 export interface CircadianCelebrationBurstProps {
   visible: boolean;
@@ -145,10 +145,9 @@ export function CircadianCelebrationBurst({
       return;
     }
 
-    // 1. Success Haptic Vibration sequence
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    }
+    // 1. Success Haptic Vibration & Completion Chime
+    triggerHaptic('success');
+    void playCompletionSound('milestone');
 
     // 2. Animate Particles radially outward over 1400ms
     progress.value = 0;

@@ -1,16 +1,15 @@
 import React from 'react';
 import {
   GestureResponderEvent,
-  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
   View,
   ViewStyle,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
 
 import { useTheme } from '@/hooks/use-theme';
+import { triggerHaptic } from '@/utils/haptics';
 
 export type CardVariant = 'surface' | 'elevated' | 'outline' | 'muted' | 'mint' | 'dark';
 
@@ -39,9 +38,7 @@ export function Card({
 
   const handlePress = (e: GestureResponderEvent) => {
     if (onPress) {
-      if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      }
+      triggerHaptic('light');
       onPress(e);
     }
   };

@@ -87,7 +87,7 @@ export const TextField = forwardRef<ElementRef<typeof TextInput>, TextFieldProps
     labelColor = hasError
       ? theme.colors.error
       : isFocused
-      ? theme.colors.primary
+      ? PrimitiveTokens.color.forest[600]
       : theme.colors.textSecondary;
     borderColor = hasError
       ? theme.colors.error

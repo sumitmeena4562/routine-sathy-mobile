@@ -633,11 +633,10 @@ export function Toast({
           <Animated.View
             layout={capsuleLayoutTransition}
             style={[
-              styles.capsule,
+              styles.capsuleShadow,
               {
                 borderRadius: isRichCard ? PrimitiveTokens.radius.xl : PrimitiveTokens.radius.full,
                 backgroundColor: visuals.surfaceBg,
-                borderColor: visuals.borderColor,
                 shadowColor: '#000000',
                 shadowOffset: { width: 0, height: 8 },
                 shadowOpacity: theme.isDark ? 0.42 : 0.14,
@@ -645,7 +644,15 @@ export function Toast({
                 elevation: 16,
               },
             ]}>
-            {hasInteractiveChildren ? (
+            <View
+              style={[
+                styles.capsule,
+                {
+                  borderRadius: isRichCard ? PrimitiveTokens.radius.xl : PrimitiveTokens.radius.full,
+                  borderColor: visuals.borderColor,
+                },
+              ]}>
+              {hasInteractiveChildren ? (
               <View
                 accessible={false}
                 onTouchStart={onInteractionStart ? handlePause : undefined}
@@ -732,6 +739,7 @@ export function Toast({
                 <View style={[styles.mainRow, { gap: rowGap }]}>{alertBodyNodes}</View>
               </View>
             )}
+            </View>
           </Animated.View>
         </Animated.View>
       </GestureDetector>
@@ -750,16 +758,25 @@ const styles = StyleSheet.create({
   gestureOuter: {
     alignSelf: 'center',
   },
+  capsuleShadow: {
+    alignSelf: 'center',
+    maxWidth: '100%',
+  },
   capsule: {
     alignSelf: 'center',
+    maxWidth: '100%',
     borderWidth: 1,
+    overflow: 'hidden',
   },
   pressableBody: {
     justifyContent: 'center',
+    minWidth: 0,
   },
   mainRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
+    minWidth: 0,
   },
   alertContentRow: {
     flexDirection: 'row',

@@ -126,8 +126,15 @@ export function Button({
       textColor = theme.colors.text;
       break;
     case 'danger':
-      backgroundColor = theme.colors.error;
-      textColor = theme.colors.errorForeground;
+      if (theme.isDark) {
+        backgroundColor = theme.colors.errorMuted;
+        textColor = theme.colors.error;
+        borderColor = theme.colors.errorBorder;
+        borderWidth = theme.borderWidth.thin;
+      } else {
+        backgroundColor = theme.colors.error;
+        textColor = theme.colors.errorForeground;
+      }
       break;
     case 'success':
       backgroundColor = theme.colors.success;

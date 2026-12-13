@@ -1,15 +1,14 @@
 import React from 'react';
 import {
   GestureResponderEvent,
-  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
   ViewStyle,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
 
 import { useTheme } from '@/hooks/use-theme';
+import { triggerHaptic } from '@/utils/haptics';
 
 export type IconButtonVariant = 'filled' | 'tinted' | 'outline' | 'ghost' | 'glass';
 export type IconButtonSize = 'sm' | 'md' | 'lg';
@@ -42,8 +41,8 @@ export function IconButton({
 
   const handlePress = (e: GestureResponderEvent) => {
     if (disabled) return;
-    if (haptic && Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (haptic) {
+      triggerHaptic('light');
     }
     onPress?.(e);
   };

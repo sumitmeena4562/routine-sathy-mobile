@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
+import { isHapticsEnabled } from './sensory';
+
 export type HapticFeedbackType =
   | 'light'
   | 'medium'
@@ -11,18 +13,20 @@ export type HapticFeedbackType =
   | 'error';
 
 let lastHapticTimestamp = 0;
-// Minimum spacing (180ms) between successive haptic pulses to prevent hardware motor conflict/stutter
+// Minimum spacing between successive haptic pulses to prevent motor conflict/stutter
 const HAPTIC_COOLDOWN_MS = 180;
+const SELECTION_COOLDOWN_MS = 50;
 
 /**
- * Safe, centralized, throttled haptic feedback dispatcher.
- * Eliminates vibration conflicts, double-buzzes, and motor interruptions across Android & iOS.
+ * Safe, centralized, preference-aware haptic feedback dispatcher.
+ * Respects the active user's Tactile Vibration preference across all screens and UI controls.
  */
 export function triggerHaptic(type: HapticFeedbackType = 'light'): void {
-  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'web' || !isHapticsEnabled()) return;
 
   const now = Date.now();
-  if (now - lastHapticTimestamp < HAPTIC_COOLDOWN_MS) {
+  const cooldown = type === 'selection' ? SELECTION_COOLDOWN_MS : HAPTIC_COOLDOWN_MS;
+  if (now - lastHapticTimestamp < cooldown) {
     // Drop overlapping vibration call to prevent motor collision
     return;
   }
@@ -55,4 +59,3 @@ export function triggerHaptic(type: HapticFeedbackType = 'light'): void {
     // Fail silently if device does not support haptics
   }
 }
-

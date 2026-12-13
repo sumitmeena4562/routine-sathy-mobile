@@ -5,6 +5,8 @@ import type {
   User,
 } from '@/types/auth';
 import { offlineQueue } from '@/utils/offlineQueue';
+import { clearUserSensoryPreferences } from '@/utils/sensory';
+import { Storage } from '@/utils/storage';
 import { alarmScheduler } from './alarmScheduler';
 import { api } from './api';
 import {
@@ -173,13 +175,22 @@ export const authService = {
   /**
    * Update user display name.
    */
-  async updateProfile(params: { name: string }): Promise<User> {
-    const response = await api.put<User>('/auth/profile', params);
+  async updateProfile(
+    params: { name: string },
+    options?: AuthRequestOptions
+  ): Promise<User> {
+    const requestConfig = buildAuthRequestConfig(options);
+    const response = await api.put<User>('/auth/profile', params, requestConfig);
     if (response.data?._id) {
-      await updateAuthSessionUser((current) => ({
-        ...current,
-        ...response.data,
-      }));
+      await updateAuthSessionUser((current) => {
+        if (current._id !== response.data._id) {
+          return current;
+        }
+        return {
+          ...current,
+          ...response.data,
+        };
+      });
     }
     return response.data;
   },
@@ -187,13 +198,18 @@ export const authService = {
   /**
    * Change user password.
    */
-  async changePassword(params: {
-    currentPassword: string;
-    newPassword: string;
-  }): Promise<{ success: boolean; message: string }> {
+  async changePassword(
+    params: {
+      currentPassword: string;
+      newPassword: string;
+    },
+    options?: AuthRequestOptions
+  ): Promise<{ success: boolean; message: string }> {
+    const requestConfig = buildAuthRequestConfig(options);
     const response = await api.put<{ success: boolean; message: string }>(
       '/auth/change-password',
-      params
+      params,
+      requestConfig
     );
     return response.data;
   },
@@ -210,12 +226,29 @@ export const authService = {
     },
     options?: AuthRequestOptions
   ): Promise<{ success: boolean; settings: Record<string, unknown> }> {
+    const initialSession = await getAuthSession();
+    const expectedUserId =
+      initialSession?.userId?.trim() || initialSession?.user?._id?.trim() || '';
     const requestConfig = buildAuthRequestConfig(options);
     const response = await api.put<{ success: boolean; settings: Record<string, unknown> }>(
       '/auth/settings',
       settings,
       requestConfig
     );
+    if (response.data?.settings && typeof response.data.settings === 'object') {
+      await updateAuthSessionUser((current) => {
+        if (expectedUserId && current._id !== expectedUserId) {
+          return current;
+        }
+        return {
+          ...current,
+          settings: {
+            ...(current.settings ?? {}),
+            ...(response.data.settings as NonNullable<User['settings']>),
+          },
+        };
+      }).catch(() => null);
+    }
     return response.data;
   },
 
@@ -234,15 +267,20 @@ export const authService = {
    * Permanently delete user account & all associated routine data (App Store / Play Store compliance).
    * Cancels only notifications belonging to the account being deleted and reports cleanup status explicitly.
    */
-  async deleteAccount(): Promise<DeleteAccountResult> {
+  async deleteAccount(options?: AuthRequestOptions): Promise<DeleteAccountResult> {
     const initialSession = await getAuthSession();
     const deletingUserId =
       initialSession?.userId?.trim() || initialSession?.user?._id?.trim() || '';
 
-    await api.delete('/auth/account');
+    const requestConfig = buildAuthRequestConfig(options);
+    await api.delete('/auth/account', requestConfig);
 
     if (deletingUserId) {
-      await offlineQueue.clearPendingRoutine(undefined, deletingUserId).catch(() => {});
+      await Promise.all([
+        offlineQueue.clearPendingRoutine(undefined, deletingUserId).catch(() => {}),
+        clearUserSensoryPreferences(deletingUserId).catch(() => {}),
+        Storage.removeItem(`cached_user_goals_${deletingUserId}`).catch(() => {}),
+      ]);
     }
 
     let notificationCleanupComplete = true;

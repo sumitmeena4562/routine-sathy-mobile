@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import {
-  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -9,7 +8,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import * as Haptics from 'expo-haptics';
 import Animated, {
   Easing,
   runOnJS,
@@ -20,6 +18,8 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+
+import { triggerHaptic } from '@/utils/haptics';
 
 import { useOnboarding } from '@/context/OnboardingContext';
 import { useAuth } from '@/context/AuthContext';
@@ -122,9 +122,7 @@ export default function SplashScreen() {
     if (isLoading || isAuthLoading || isTransitioning.current) return;
     isTransitioning.current = true;
 
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
+    triggerHaptic('light');
 
     // Smooth 240ms fade out transition to next screen
     fadeOpacity.value = withTiming(

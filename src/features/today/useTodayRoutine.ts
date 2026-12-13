@@ -13,6 +13,7 @@ import {
 } from '@/types/routine';
 import { formatTime12hr as formatWakeTimeDisplay } from '@/utils/dateTime';
 import { triggerHaptic } from '@/utils/haptics';
+import { type CompletionSoundVariant, playCompletionSound } from '@/utils/sensory';
 import { calcScoreBreakdown, computeDisplayActivities } from './scoreFormula';
 import { getVerifiedSession, offlineQueue } from '@/utils/offlineQueue';
 import type { ToastShowInput } from '@/types/toast';
@@ -645,7 +646,11 @@ export function useTodayRoutine() {
 
   const queueRoutineMutation = useCallback(
     (
-      mutate: (current: RoutineData) => { next: RoutineData; toastMsg?: ToastShowInput },
+      mutate: (current: RoutineData) => {
+        next: RoutineData;
+        toastMsg?: ToastShowInput;
+        soundVariant?: CompletionSoundVariant;
+      },
       debounceMs: number = 350
     ) => {
       const currentUserId = user?._id;
@@ -670,10 +675,14 @@ export function useTodayRoutine() {
           score: 0,
         };
 
-      const { next, toastMsg } = mutate({ ...base });
+      const { next, toastMsg, soundVariant } = mutate({ ...base });
       next.user = currentUserId ?? '';
       pendingRoutineRef.current = next;
       setRoutine(next);
+
+      if (soundVariant) {
+        void playCompletionSound(soundVariant);
+      }
 
       if (toastMsg) {
         pendingToastMsgRef.current = toastMsg;
@@ -716,9 +725,11 @@ export function useTodayRoutine() {
         );
 
         let toastMsg: ToastShowInput | undefined;
+        let soundVariant: CompletionSoundVariant | undefined;
         if (deltaLiters > 0) {
           const hitWaterGoal =
             currentWater < nextBreakdown.targetWater && nextWater >= nextBreakdown.targetWater;
+          soundVariant = hitWaterGoal ? 'milestone' : 'chime';
           toastMsg = hitWaterGoal
             ? {
                 type: 'milestone',
@@ -747,6 +758,7 @@ export function useTodayRoutine() {
             score: nextBreakdown.totalScore,
           },
           toastMsg,
+          soundVariant,
         };
       }, 350);
     },
@@ -768,9 +780,11 @@ export function useTodayRoutine() {
         );
 
         let toastMsg: ToastShowInput | undefined;
+        let soundVariant: CompletionSoundVariant | undefined;
         if (deltaHours > 0) {
           const hitStudyGoal =
             currentStudy < nextBreakdown.targetStudy && nextStudy >= nextBreakdown.targetStudy;
+          soundVariant = hitStudyGoal ? 'milestone' : 'chime';
           const amountLabel =
             deltaHours >= 1 ? `${deltaHours}h` : `${Math.round(deltaHours * 60)} min`;
           toastMsg = hitStudyGoal
@@ -795,6 +809,7 @@ export function useTodayRoutine() {
             score: nextBreakdown.totalScore,
           },
           toastMsg,
+          soundVariant,
         };
       }, 350);
     },
@@ -830,6 +845,7 @@ export function useTodayRoutine() {
             wakeUpTime: wakeTime,
             score: nextBreakdown.totalScore,
           },
+          soundVariant: isOnTime ? 'milestone' : 'chime',
           toastMsg: isOnTime
             ? {
                 type: 'success',
@@ -899,6 +915,7 @@ export function useTodayRoutine() {
             activities: updatedActivities,
             score: nextBreakdown.totalScore,
           },
+          soundVariant: !currentVal ? 'chime' : undefined,
         };
       }, 350);
     },

@@ -8,9 +8,8 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
-
 import { PrimitiveTokens } from '@/theme/tokens.generated';
+import { triggerHaptic } from '@/utils/haptics';
 import { ScaledText as Text } from './Text';
 
 export interface TimeWheelColumnProps {
@@ -85,9 +84,7 @@ export const TimeWheelColumn = memo(function TimeWheelColumn({
       );
       if (rawIdx !== lastHapticIdxRef.current) {
         lastHapticIdxRef.current = rawIdx;
-        if (Platform.OS !== 'web') {
-          Haptics.selectionAsync().catch(() => {});
-        }
+        triggerHaptic('selection');
       }
     },
     [renderedItems.length, itemHeight]
@@ -184,8 +181,8 @@ export const TimeWheelColumn = memo(function TimeWheelColumn({
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
             onPress={() => {
-              if (Platform.OS !== 'web' && !isSelected) {
-                Haptics.selectionAsync().catch(() => {});
+              if (!isSelected) {
+                triggerHaptic('selection');
               }
               scrollRef.current?.scrollTo({ y: rawIdx * itemHeight, animated: true });
               onSelectIndex(logicalIdx);
